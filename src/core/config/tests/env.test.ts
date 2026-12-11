@@ -252,18 +252,19 @@ describe('production', () => {
 })
 
 describe('single-tenant mode', () => {
-  it('requires a licence key in production', () => {
-    // `installation.md` §4: LICENSE_KEY is "the issued key when MULTI_TENANT=false".
-    const error = refusal({
+  it.each([undefined, '', '   '])('accepts a missing or blank legacy license in production (%j)', (key) => {
+    const env = loadEnv(source({
       NODE_ENV: 'production',
       DATABASE_URL: POSTGRES,
       MULTI_TENANT: 'false',
-    })
+      LICENSE_KEY: key,
+    }))
 
-    expect(error.variables).toEqual(['LICENSE_KEY'])
+    expect(env.multiTenant).toBe(false)
+    expect(env.licenseKey).toBeUndefined()
   })
 
-  it('is satisfied by a licence key', () => {
+  it('continues parsing an existing legacy key', () => {
     const env = loadEnv(
       source({
         NODE_ENV: 'production',
@@ -278,9 +279,6 @@ describe('single-tenant mode', () => {
   })
 
   it('does not require a licence key in development', () => {
-    // ADR-0004: the flag is testable in development, and a developer has no
-    // issued key. Requiring one there would make single-tenant mode untestable
-    // until after it shipped.
     expect(loadEnv(source({ MULTI_TENANT: 'false' })).multiTenant).toBe(false)
   })
 })

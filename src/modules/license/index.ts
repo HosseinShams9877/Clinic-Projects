@@ -13,6 +13,7 @@ export { LicenseStatus } from './types'
 export {
   LICENSE_BLOCK_SENTENCES,
   LICENSE_FIELDS,
+  LICENSE_SIGN_OUT,
   LICENSE_STATUS_LABELS,
   MESSAGES,
 } from './catalog'
@@ -25,3 +26,5 @@ export {
   recordLicenseKey,
   validateLicense,
 } from './lib/keys'
+
+export { assertStaffLicense, deploymentLicenseStatus, StaffLicenseError } from './lib/deployment'

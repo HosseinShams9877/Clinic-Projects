@@ -10,8 +10,9 @@ or a runtime flag.
 
 **Decision.** **`MULTI_TENANT=false`.** One schema, one set of migrations, one
 codebase, one module list. The flag changes exactly two things: whether the
-tenant switcher renders, and whether the `tenant-management` and `license` route
-trees are reachable.
+tenant switcher renders, and whether the `tenant-management` routes are
+reachable. [Deployment licensing](../../setup/licensing.md) is optional in both
+modes and uses separate environment configuration.
 
 **Why.** A fork is two codebases that must both be maintained, both migrated and
 both tested. Every bug fix applies twice, and they diverge within months. A flag

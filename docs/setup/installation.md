@@ -71,7 +71,8 @@ authoritative list of variables; the table below explains each.
 | `NEXTAUTH_SECRET` | any 32+ char string | a generated secret | Signs the session |
 | `SMS_PROVIDER_KEY` | a sandbox key | the live key | The SMS gateway |
 | `PAYMENT_PROVIDER_KEY` | a sandbox key | the live key | The payment gateway |
-| `LICENSE_KEY` | empty | the issued key when `MULTI_TENANT=false` | On-premise only |
+| `CLINIC_LICENSE` | optional | optional | Signed deployment license |
+| `CLINIC_LICENSE_PUBLIC_KEY` | optional | optional | Issuer verification key when enabling [licensing](licensing.md) |
 
 Generate a secret:
 
@@ -81,7 +82,8 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 
 **Environment variables are parsed once at startup** by a Zod schema, not read ad
 hoc (`05-conventions.md` §5). A missing or malformed variable fails the boot with
-a named error, rather than failing later at the point of use.
+a named error, rather than failing later at the point of use. Optional licensing
+is evaluated at the staff request boundary.
 
 **Never commit** `.env`, `.env.local`, `.env.production`, or any `.env.*` other
 than `.env.example`. `.gitignore` covers them; a commit that adds one is a defect

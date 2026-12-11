@@ -49,7 +49,7 @@ export const LICENSE_BLOCK_SENTENCES: Readonly<
   },
   INVALID: {
     title: 'کلید مجوز نامعتبر است.',
-    fix: 'کلید را از نامه صدور مجوز کپی کنید و دوباره وارد کنید.',
+    fix: 'برای بررسی تنظیمات و جایگزینی مجوز با مدیر سامانه یا پشتیبانی تماس بگیرید.',
   },
   MISSING: {
     title: 'کلید مجوز ثبت نشده است.',
@@ -65,3 +65,5 @@ export const MESSAGES: Readonly<Record<LicenseMessageKey, string>> = Object.free
   // A key that is not the shape the issuer writes cannot be recorded.
   'license.invalidKey': 'کلید مجوز باید شکل درستی داشته باشد.',
 })
+
+export const LICENSE_SIGN_OUT = 'خروج از حساب'

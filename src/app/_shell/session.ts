@@ -72,6 +72,7 @@ import {
 } from '@/core/types'
 import type { TenantContext } from '@/core/tenant'
 import { SESSION_COOKIE, renewSession } from '@/modules/auth'
+import { assertStaffLicense, StaffLicenseError } from '@/modules/license'
 
 import type { Panel } from './navigation'
 import { ROLE_PANEL } from './navigation'
@@ -122,11 +123,8 @@ export async function requireStaffPanel(panel: Panel): Promise<PanelSession> {
   try {
     return await resolveStaffPanel(panel)
   } catch (error) {
-    // Every reason the resolution can fail is a reason the request has no usable
-    // staff session, and the staff login is where one is acquired. `redirect()` is
-    // how the boundary answers, so the failure is caught here rather than let to
-    // surface as a 500 — the architecture's own answer to these is a redirect and
-    // not an error page.
+    // An authenticated request with a blocked license goes to the renewal screen.
+    if (error instanceof StaffLicenseError) redirect('/license')
     if (error instanceof Error) redirect('/login')
     throw error
   }
@@ -147,17 +145,7 @@ export async function requireStaffPanel(panel: Panel): Promise<PanelSession> {
  * @throws `TenantResolutionError` — the session is not usable for this panel.
  */
 export async function resolveStaffPanel(panel: Panel): Promise<PanelSession> {
-  const token = await sessionToken()
-  if (token === null) {
-    throw new TenantResolutionError('The request carries no session cookie.', 'session-not-found')
-  }
-
-  const resolved = await getTenantContext({
-    client: unscopedPrisma(),
-    token,
-    now: realClock(),
-    multiTenant: getMultiTenant(),
-  })
+  const resolved = await resolveStaffMembership()
 
   if (ROLE_PANEL[resolved.role] !== panel) {
     // Signed in, and for a different door. The action is not the shell, so it says
@@ -194,23 +182,31 @@ export async function resolveStaffPanel(panel: Panel): Promise<PanelSession> {
  * @throws `TenantResolutionError` — the session is not usable for any staff panel.
  */
 export async function resolveAnyStaffPanel(): Promise<PanelSession> {
-  const token = await sessionToken()
-  if (token === null) {
-    throw new TenantResolutionError('The request carries no session cookie.', 'session-not-found')
-  }
-
-  const resolved = await getTenantContext({
-    client: unscopedPrisma(),
-    token,
-    now: realClock(),
-    multiTenant: getMultiTenant(),
-  })
+  const resolved = await resolveStaffMembership()
 
   return Object.freeze({
     permissions: permissionContext(resolved),
     tenantId: resolved.tenantId,
     role: resolved.role,
   })
+}
+
+async function resolveStaffMembership() {
+  const token = await sessionToken()
+  if (token === null) {
+    throw new TenantResolutionError('The request carries no session cookie.', 'session-not-found')
+  }
+
+  const now = realClock()
+  const resolved = await getTenantContext({
+    client: unscopedPrisma(),
+    token,
+    now,
+    multiTenant: getMultiTenant(),
+  })
+
+  assertStaffLicense(now)
+  return resolved
 }
 
 /**

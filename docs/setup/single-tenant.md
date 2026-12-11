@@ -17,7 +17,6 @@ Exactly two things. If anything else behaves differently, that is a defect.
 |---|---|---|
 | **Tenant switcher** in the panel | Rendered, listing the user's memberships | **Not rendered** — a user has one membership |
 | **`tenant-management` routes** | Reachable — tenants, clinics, provisioning, suspension | **Unreachable** — redirects, and the module functions refuse |
-| **`license` routes** | Inactive | **Active** — key entry, status, expiry |
 | **Billing / plan surface** | Present — the tenant's subscription | **Absent** — there is no subscription |
 | Schema | identical | identical |
 | Migrations | identical | identical |
@@ -46,7 +45,7 @@ filters. There is one tenant, so the filter always matches.
 
 ## 2. Installing
 
-The install is `installation.md` plus a licence.
+Follow [installation](installation.md). [Licensing](licensing.md) is optional.
 
 ```bash
 # 1. The normal setup
@@ -59,7 +58,6 @@ cp .env.example .env
 #    NEXTAUTH_SECRET=<generated>        (unique to this installation)
 #    SMS_PROVIDER_KEY=<the clinic's>
 #    PAYMENT_PROVIDER_KEY=<the clinic's>
-#    LICENSE_KEY=<the issued key>
 
 # 3. Schema and policies
 npm run db:migrate:pg
@@ -193,8 +191,7 @@ path must be known before it is needed (`deployment.md` §8).
 **Upgrades** are deliberate and pinned (`deployment.md` §9). An on-premise
 installation never tracks a moving branch.
 
-**The licence** is validated at boot and re-validated after an upgrade
-(`licensing.md` §5).
+The web process evaluates the [optional license](licensing.md) on staff requests.
 
 ---
 
@@ -208,7 +205,7 @@ Supported, and it is a data operation, not a code change.
    Every table already carries the column, so the mapping is one value.
 4. The `Clinic` rows carry over as branches of the new tenant.
 5. Users become memberships of the new tenant; passwords carry over.
-6. A licence is no longer required; the tenant gets a plan instead.
+6. Review the optional deployment license and the tenant’s plan separately.
 7. Run the isolation suite against the imported data.
 
 **Nothing is reshaped.** The import is a `tenantId` substitution because the

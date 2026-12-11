@@ -2,8 +2,8 @@
 
 > Two deployment shapes, one codebase: the **SaaS deployment** (many tenants, one
 > installation) and the **on-premise deployment** (one tenant, the clinic's own
-> server). The difference is `MULTI_TENANT` and the licence — not the code
-> (ADR-0004).
+> server). Both use the same code and honor optional licensing independently of
+> `MULTI_TENANT` (ADR-0004).
 >
 > Both run the **same two processes**: the web tier and the background worker
 > (ADR-0002).
@@ -39,7 +39,7 @@ duplicate sends.
 | Reverse proxy | provided by the platform | nginx or Caddy on the clinic's server |
 | TLS | platform-managed | required — see §7 |
 | RAM | 1 GB per process, minimum | 2 GB total |
-| Outbound network | SMS and payment gateways | SMS and payment gateways, and licence validation |
+| Outbound network | SMS and payment gateways | SMS and payment gateways |
 
 **Nothing else.** No Redis, no message broker, no object store, no CDN. The
 design deliberately requires nothing beyond Node and PostgreSQL so that an
@@ -58,7 +58,8 @@ on-premise install is a task a clinic's IT can complete (ADR-0006,
 | `NEXTAUTH_SECRET` | yes | 32+ random bytes; **unique per installation** |
 | `SMS_PROVIDER_KEY` | yes | Live key |
 | `PAYMENT_PROVIDER_KEY` | yes | Live key |
-| `LICENSE_KEY` | when `MULTI_TENANT=false` | The issued key |
+| `CLINIC_LICENSE` | optional | Signed license for the deployment |
+| `CLINIC_LICENSE_PUBLIC_KEY` | for optional licensing | Issuer verification key. See [licensing](licensing.md) |
 | `NODE_ENV` | yes | `production` |
 | `LOG_LEVEL` | recommended | `info` in production; never `debug` |
 
@@ -71,7 +72,6 @@ start with a named error, rather than failing later at the point of use
 - `DATABASE_URL` points at SQLite.
 - `NODE_ENV=production` with `NEXTAUTH_SECRET` unset or short.
 - A tenant-scoped table has no RLS policy.
-- `MULTI_TENANT=false` and `LICENSE_KEY` is missing or invalid.
 
 These are boot-time refusals, not warnings, because each one is a condition under
 which serving traffic would be unsafe (`10-testing-strategy.md` §6.5).
@@ -219,7 +219,7 @@ tenant is on a different version.
 deliberately. It is never on a moving branch — a clinic must not receive a change
 because someone pushed to `main`.
 
-**The licence is re-validated after an upgrade** (`licensing.md` §5).
+**The web process checks the configured license on staff requests** ([licensing](licensing.md)).
 
 ---
 

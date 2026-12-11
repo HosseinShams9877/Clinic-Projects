@@ -28,8 +28,6 @@
  *   process pointed at a file is a process with one layer.
  * - **A database URL that is neither** — a typo in a scheme is a connection
  *   string that will fail later with an error nobody can trace back to `.env`.
- * - **Single-tenant mode without a licence key.** `installation.md` §4:
- *   `LICENSE_KEY` is "the issued key when `MULTI_TENANT=false`".
  *
  * Nothing here reads the database. The other half of the production boot check —
  * that every tenant-scoped table has RLS enabled and forced — is a question for
@@ -63,7 +61,7 @@ const environmentSchema = z.object({
 
   SMS_PROVIDER_KEY: nonEmpty.optional(),
   PAYMENT_PROVIDER_KEY: nonEmpty.optional(),
-  LICENSE_KEY: nonEmpty.optional(),
+  LICENSE_KEY: z.string().optional(),
 
   // The blob store's read/write token. Present on Vercel when a Blob store is
   // attached to the project; set by hand on a self-hosted installation that
@@ -209,15 +207,6 @@ export function loadEnv(
   const values = parsed.data
   const isProduction = values.NODE_ENV === 'production'
 
-  // `installation.md` §4: the licence key is what single-tenant mode runs on.
-  // Required only in production, because development runs single-tenant to test
-  // the flag (ADR-0004) and a developer has no issued key.
-  if (isProduction && values.MULTI_TENANT === 'false' && values.LICENSE_KEY === undefined) {
-    throw new ConfigError('MULTI_TENANT=false requires LICENSE_KEY in production', [
-      'LICENSE_KEY',
-    ])
-  }
-
   return Object.freeze({
     nodeEnv: values.NODE_ENV,
     isProduction,
@@ -232,7 +221,7 @@ export function loadEnv(
     sessionSecret: values.NEXTAUTH_SECRET,
     smsProviderKey: values.SMS_PROVIDER_KEY,
     paymentProviderKey: values.PAYMENT_PROVIDER_KEY,
-    licenseKey: values.LICENSE_KEY,
+    licenseKey: values.LICENSE_KEY?.trim() || undefined,
     blobReadWriteToken: values.BLOB_READ_WRITE_TOKEN,
     logLevel: values.LOG_LEVEL,
     worker: Object.freeze({

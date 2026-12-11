@@ -30,17 +30,29 @@
  * check is triggered.
  */
 
+import { generateKeyPairSync, sign } from 'node:crypto'
+
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { Permission, Role } from '@/core/constants'
+import { CustomerLifecycle, Permission, Role } from '@/core/constants'
 import { asClinicId, asTenantId, asUserId, type TenantId, type UserId } from '@/core/types'
 import type { TenantContext } from '@/core/tenant'
 import { hashToken } from '@/core/db/context'
 import { SESSION_COOKIE } from '@/modules/auth'
 import type { PrismaClient } from '@prisma/client'
 
-import { resolveAnyStaffPanel, resolveStaffPanel, requireStaffPanel } from './session'
-import { staffNavigation, type NavItem, type Panel } from './navigation'
+import { deleteInjection } from '@/app/_injections/delete-injection-action'
+import { approveAppointmentAction } from '@/app/doctor/actions'
+import { quickSearchCustomersAction } from '@/app/_shell/actions'
+import LicensePage from '@/app/license/page'
+
+import {
+  requireStaffPanel,
+  resolveAnyStaffPanel,
+  resolveCustomerPanel,
+  resolveStaffPanel,
+} from './session'
+import { staffNavigation, type NavItem } from './navigation'
 
 import { can } from '@/modules/roles-permissions'
 
@@ -83,7 +95,10 @@ vi.mock('next/headers', () => ({
   }),
 }))
 
+vi.mock('next/server', () => ({ connection: async () => undefined }))
+
 vi.mock('next/navigation', () => ({
+  notFound: () => { throw new Error('not found') },
   redirect: (path: string) => {
     redirectRef.path = path
     throw new Error(`redirected:${path}`)
@@ -106,12 +121,14 @@ beforeAll(async () => {
 
 afterAll(async () => {
   clientRef.current = null
-  await deleteTestDatabase(database)
+  if (database) await deleteTestDatabase(database)
 })
 
 beforeEach(async () => {
   await unscoped.$transaction([
     unscoped.session.deleteMany(),
+    unscoped.injectionRecord.deleteMany(),
+    unscoped.customer.deleteMany(),
     unscoped.membership.deleteMany(),
     unscoped.user.deleteMany(),
     unscoped.clinic.deleteMany(),
@@ -119,6 +136,8 @@ beforeEach(async () => {
   ])
   cookieRef.token = null
   redirectRef.path = ''
+  vi.stubEnv('CLINIC_LICENSE', undefined)
+  vi.stubEnv('CLINIC_LICENSE_PUBLIC_KEY', undefined)
 
   await unscoped.tenant.createMany({
     data: [{ id: TENANT_ID, slug: 'panel-access', name: 'الف', isActive: true }],
@@ -405,5 +424,103 @@ describe('the panel the navigation and the resolver agree on', () => {
     expect(other).toContain('/admin/debts')
     expect(other).not.toContain('/admin/campaigns')
     expect(other).not.toContain('/admin/settings')
+  })
+})
+
+describe('optional license at the staff request boundary', () => {
+  const { privateKey, publicKey } = generateKeyPairSync('ed25519')
+
+  function installLicense(term: string) {
+    const payload = `v1.${term}`
+    const signature = sign(null, Buffer.from(payload), privateKey).toString('base64url')
+    vi.stubEnv('CLINIC_LICENSE', `${payload}.${signature}`)
+    vi.stubEnv('CLINIC_LICENSE_PUBLIC_KEY', publicKey.export({ type: 'spki', format: 'der' }).toString('base64url'))
+  }
+
+  it('keeps authentication and tenant resolution in place and reopens the same session after renewal', async () => {
+    installLicense('2026-10-06T10:00:00Z')
+    await expect(requireStaffPanel('admin')).rejects.toThrow('redirected:/login')
+
+    await seedSession({ role: Role.Manager, token: MANAGER_TOKEN })
+    await expect(requireStaffPanel('admin')).rejects.toThrow('redirected:/license')
+    await expect(resolveAnyStaffPanel()).rejects.toMatchObject({ status: 'expired' })
+    await expect(LicensePage()).resolves.toMatchObject({ type: 'main' })
+
+    installLicense('2027-10-06T10:00:00Z')
+    await expect(LicensePage()).rejects.toThrow('not found')
+    await expect(resolveStaffPanel('admin')).resolves.toMatchObject({ tenantId: TENANT_ID })
+    await expect(resolveStaffPanel('doctor')).rejects.toMatchObject({ reason: 'no-membership' })
+    expect(await unscoped.session.count()).toBe(1)
+    expect(await unscoped.tenant.count()).toBe(1)
+  })
+
+  it('rejects direct calls to staff Server Actions at the authorization boundary', async () => {
+    await seedSession({ role: Role.Doctor, token: DOCTOR_TOKEN })
+    installLicense('2026-10-06T10:00:00Z')
+
+    await expect(quickSearchCustomersAction('doctor', 'search')).rejects.toMatchObject({ status: 'expired' })
+    await expect(approveAppointmentAction('appointment')).rejects.toMatchObject({ status: 'expired' })
+
+    vi.stubEnv('CLINIC_LICENSE', 'invalid')
+    await expect(quickSearchCustomersAction('doctor', 'search')).rejects.toMatchObject({ status: 'invalid' })
+    await expect(LicensePage()).resolves.toMatchObject({ type: 'main' })
+  })
+
+  it('leaves an existing injection untouched when its action is called after expiry', async () => {
+    await seedSession({ role: Role.Doctor, token: DOCTOR_TOKEN })
+    installLicense('2026-10-06T10:00:00Z')
+    const customer = await unscoped.customer.create({
+      data: {
+        tenantId: TENANT_ID,
+        mobile: '09120000072',
+        firstName: 'ب',
+        searchName: 'ب',
+        lifecycle: CustomerLifecycle.Customer,
+      },
+    })
+    const record = await unscoped.injectionRecord.create({
+      data: {
+        tenantId: TENANT_ID,
+        customerId: customer.id,
+        doctorId: USER_ID,
+        area: 'test',
+        material: 'test',
+        sessionAt: NOW,
+        localDate: '1405-07-14',
+      },
+    })
+
+    await expect(deleteInjection(record.id)).resolves.toEqual({ ok: false })
+    expect(await unscoped.injectionRecord.findUnique({ where: { id: record.id } })).toEqual(record)
+  })
+
+  it('keeps customer sessions scoped to their own tenant during expiration', async () => {
+    installLicense('2026-10-06T10:00:00Z')
+    const customer = await unscoped.customer.create({
+      data: {
+        tenantId: TENANT_ID,
+        mobile: '09120000071',
+        firstName: 'الف',
+        searchName: 'الف',
+        lifecycle: CustomerLifecycle.Customer,
+      },
+    })
+
+    const token = 'customer-session-token'
+    await unscoped.session.create({
+      data: {
+        tenantId: TENANT_ID,
+        customerId: customer.id,
+        tokenHash: hashToken(token),
+        expiresAt: new Date('2026-10-07T10:00:00Z'),
+      },
+    })
+    cookieRef.token = token
+
+    await expect(resolveCustomerPanel()).resolves.toMatchObject({
+      tenantId: TENANT_ID,
+      customerId: customer.id,
+    })
+    await expect(requireStaffPanel('admin')).rejects.toThrow('redirected:/login')
   })
 })
