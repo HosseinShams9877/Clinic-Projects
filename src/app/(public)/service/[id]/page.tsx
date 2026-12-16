@@ -43,7 +43,7 @@ export default async function ServiceDetailPage({ params }: PageProps) {
   return (
     <article className="px-[var(--content-pad)] py-16 panel:px-[var(--content-pad-sm)]">
       <div className="mx-auto flex w-full max-w-[1000px] flex-col gap-10">
-        <div className="grid gap-8 panel:grid-cols-[1.2fr_1fr]">
+        <div className={`grid gap-8 ${service.imageUrl ? 'panel:grid-cols-[1.2fr_1fr]' : ''}`}>
           <div className="flex flex-col gap-5">
             <div className="flex flex-col gap-3">
               <span className="text-xs font-semibold text-brand">{service.category}</span>
@@ -78,16 +78,12 @@ export default async function ServiceDetailPage({ params }: PageProps) {
               </p>
             ) : null}
           </div>
-          <div className="aspect-[4/3] overflow-hidden rounded-[24px] bg-brand-100">
-            {service.imageUrl === null ? (
-              <div className="grid size-full place-items-center text-brand-300">
-                <Icon name="treatment" size="action" />
-              </div>
-            ) : (
-              // eslint-disable-next-line @next/next/no-img-element
+          {service.imageUrl ? (
+            <div className="aspect-[4/3] overflow-hidden rounded-[24px] bg-brand-50">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={service.imageUrl} alt={service.name} className="size-full object-cover" />
-            )}
-          </div>
+            </div>
+          ) : null}
         </div>
 
         <CareSection title={copy.sections.beforeCare} body={service.beforeCare} copy={copy} />

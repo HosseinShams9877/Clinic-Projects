@@ -1,6 +1,6 @@
 'use client'
 
-import { useActionState, useState, useTransition } from 'react'
+import { useActionState, useEffect, useRef, useState, useTransition } from 'react'
 import type { ChangeEvent } from 'react'
 
 import { Button } from '@/core/components/button'
@@ -12,6 +12,8 @@ import { TemplateEditor } from './template-editor'
 import {
   addHolidayAction,
   addShiftAction,
+  removeClinicAboutAction,
+  removeClinicHeroAction,
   removeHolidayAction,
   removeShiftAction,
   saveBookingAction,
@@ -133,20 +135,12 @@ export function IdentityForm({
 export function ClinicImagesForm({
   clinicId,
   heroImageUrl,
-  heroImageKey,
-  heroImageBackend,
   aboutImageUrl,
-  aboutImageKey,
-  aboutImageBackend,
   labels,
 }: {
   readonly clinicId: string | null
   readonly heroImageUrl: string | null
-  readonly heroImageKey: string | null
-  readonly heroImageBackend: string | null
   readonly aboutImageUrl: string | null
-  readonly aboutImageKey: string | null
-  readonly aboutImageBackend: string | null
   readonly labels: typeof IDENTITY_IMAGES_FIELDS
 }) {
   if (clinicId === null) return null
@@ -162,17 +156,15 @@ export function ClinicImagesForm({
         <ImageUpload
           title={labels.heroImage}
           initialUrl={heroImageUrl}
-          initialKey={heroImageKey}
-          initialBackend={heroImageBackend}
           action={uploadClinicHeroAction}
+          removeAction={removeClinicHeroAction}
           labels={labels}
         />
         <ImageUpload
           title={labels.aboutImage}
           initialUrl={aboutImageUrl}
-          initialKey={aboutImageKey}
-          initialBackend={aboutImageBackend}
           action={uploadClinicAboutAction}
+          removeAction={removeClinicAboutAction}
           labels={labels}
         />
       </div>
@@ -183,28 +175,37 @@ export function ClinicImagesForm({
 function ImageUpload({
   title,
   initialUrl,
-  initialKey,
-  initialBackend,
   action,
+  removeAction,
   labels,
 }: {
   readonly title: string
   readonly initialUrl: string | null
-  readonly initialKey: string | null
-  readonly initialBackend: string | null
   readonly action: (input: ClinicImageInput) => Promise<UploadResult>
+  readonly removeAction: () => Promise<UploadResult>
   readonly labels: typeof IDENTITY_IMAGES_FIELDS
 }) {
   const [pending, startTransition] = useTransition()
-  const [chosen, setChosen] = useState<File | null>(null)
-  const [preview, setPreview] = useState<string | null>(initialUrl)
+  const [chosen, setChosen] = useState<{ file: File; url: string } | null>(null)
   const [answer, setAnswer] = useState<UploadResult | null>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const savedUrl = answer?.ok ? answer.url : initialUrl
+  const preview = chosen?.url ?? savedUrl
+
+  useEffect(() => chosen === null ? undefined : () => URL.revokeObjectURL(chosen.url), [chosen])
 
   function onPick(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0] ?? null
-    setChosen(file)
+    setChosen(file === null ? null : { file, url: URL.createObjectURL(file) })
     setAnswer(null)
-    if (file !== null) setPreview(URL.createObjectURL(file))
+  }
+
+  function finish(outcome: UploadResult) {
+    setAnswer(outcome)
+    if (outcome.ok) {
+      setChosen(null)
+      if (inputRef.current !== null) inputRef.current.value = ''
+    }
   }
 
   function submit() {
@@ -213,25 +214,19 @@ function ImageUpload({
       return
     }
     startTransition(async () => {
-      const bytes = new Uint8Array(await chosen.arrayBuffer())
-      const outcome = await action({
-        filename: chosen.name,
-        contentType: chosen.type,
-        bytes,
-        previousKey: initialKey ?? undefined,
-        previousBackend:
-          initialBackend === 'vercel-blob' || initialBackend === 'public'
-            ? initialBackend
-            : undefined,
-      })
-      setAnswer(outcome)
+      const { file } = chosen
+      finish(await action({
+        filename: file.name,
+        contentType: file.type,
+        bytes: new Uint8Array(await file.arrayBuffer()),
+      }))
     })
   }
 
   return (
     <div className="flex flex-col gap-3 rounded-md border border-line bg-surface-2 p-3">
       <span className="text-sm font-bold text-ink">{title}</span>
-      <div className="flex h-40 items-center justify-center rounded-lg border border-dashed border-line-2 bg-surface p-2">
+      <div className={`flex items-center justify-center rounded-lg border border-dashed border-line bg-surface p-2 ${preview === null ? 'min-h-12' : 'h-40'}`}>
         {preview === null ? (
           <span className="text-xs text-ink-3">{labels.empty}</span>
         ) : (
@@ -240,17 +235,32 @@ function ImageUpload({
         )}
       </div>
       <input
+        ref={inputRef}
         type="file"
+        aria-label={title}
         accept="image/jpeg,image/png,image/webp,image/avif"
+        disabled={pending}
         onChange={onPick}
         className="block inline-size-full cursor-pointer rounded-md border border-line-2 bg-surface px-2 py-1.5 text-xs"
       />
       {answer !== null && !answer.ok ? (
-        <p className="text-xs text-danger">{answer.message}</p>
+        <p role="alert" className="text-xs text-danger">{answer.message}</p>
       ) : null}
-      <Button type="button" variant="primary" loading={pending} onClick={submit}>
-        {labels.save}
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="primary" disabled={pending || chosen === null} onClick={submit}>
+          {labels.save}
+        </Button>
+        {savedUrl !== null && (
+          <Button
+            type="button"
+            variant="danger"
+            disabled={pending}
+            onClick={() => startTransition(async () => finish(await removeAction()))}
+          >
+            {labels.remove}
+          </Button>
+        )}
+      </div>
     </div>
   )
 }

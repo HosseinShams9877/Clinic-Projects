@@ -101,11 +101,7 @@ export default async function SettingsPage({
           <ClinicImagesForm
             clinicId={surface.images.clinicId}
             heroImageUrl={surface.images.heroImageUrl}
-            heroImageKey={surface.images.heroImageKey}
-            heroImageBackend={surface.images.heroImageBackend}
             aboutImageUrl={surface.images.aboutImageUrl}
-            aboutImageKey={surface.images.aboutImageKey}
-            aboutImageBackend={surface.images.aboutImageBackend}
             labels={IDENTITY_IMAGES_FIELDS}
           />
         </div>

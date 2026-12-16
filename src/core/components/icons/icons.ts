@@ -78,6 +78,7 @@ import {
   Eye,
   EyeOff,
   Funnel,
+  HeartPulse,
   House,
   Image,
   Info,
@@ -222,6 +223,7 @@ export const ICONS = {
   staff: { glyph: UserCog, mirrorsInRtl: false },
 
   /* Clinical and commercial. */
+  clinic: { glyph: HeartPulse, mirrorsInRtl: false },
   treatment: { glyph: Sparkles, mirrorsInRtl: false },
   services: { glyph: Tag, mirrorsInRtl: false },
   reports: { glyph: ChartColumn, mirrorsInRtl: false },

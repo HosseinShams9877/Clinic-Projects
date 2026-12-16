@@ -2,7 +2,7 @@
  * «درباره ما» — `02-architecture.md` §9's `about.html`.
  *
  * The page reads the clinic's own about picture and renders the copy from the
- * catalog. A clinic that has not uploaded the picture renders its own placeholder.
+ * catalog. The picture is optional.
  */
 
 import { prisma, runInTenantScope } from '@/core/db'
@@ -27,16 +27,12 @@ export default async function AboutPage() {
             <h1 className="text-3xl font-bold text-ink">{copy.title}</h1>
             <p className="text-base leading-8 text-ink-2">{copy.lead}</p>
           </div>
-          <div className="aspect-[16/9] overflow-hidden rounded-[24px] bg-brand-100">
-            {aboutImageUrl === null ? (
-              <div className="grid size-full place-items-center text-brand-300">
-                <Icon name="customers" size="action" />
-              </div>
-            ) : (
-              // eslint-disable-next-line @next/next/no-img-element
+          {aboutImageUrl ? (
+            <div className="aspect-[16/9] overflow-hidden rounded-[24px] bg-brand-50">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={aboutImageUrl} alt={copy.title} className="size-full object-cover" />
-            )}
-          </div>
+            </div>
+          ) : null}
         </div>
       </section>
 

@@ -12,6 +12,7 @@ import { prisma, runInTenantScope } from '@/core/db'
 import { resolveTenantId } from '@/app/_shell/tenant'
 import type { TenantId } from '@/core/types'
 import { Icon } from '@/core/components/icons'
+import { PublicCardImage } from '@/app/_public/card-image'
 import { formatMoney, renderMessage, toPersianDigits } from '@/core/localization'
 
 import { PUBLIC_SERVICES, publicServices, type PublicService } from '@/modules/public-site'
@@ -53,19 +54,7 @@ function ServiceCard({
 }) {
   return (
     <div className="group flex flex-col overflow-hidden rounded-[18px] border border-line bg-surface transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-[3px] hover:border-brand-300 hover:shadow-2">
-      <div className="relative aspect-[4/3] bg-brand-100">
-        {service.imageUrl === null ? (
-          <div className="grid size-full place-items-center text-brand-300">
-            <Icon name="treatment" size="action" />
-          </div>
-        ) : (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={service.imageUrl} alt={service.name} className="size-full object-cover" />
-        )}
-        <span className="absolute bottom-0 left-1/2 grid size-[34px] -translate-x-1/2 translate-y-1/2 place-items-center rounded-full border-[3px] border-surface bg-brand-50 text-brand">
-          <Icon name="appointment" size="compact" />
-        </span>
-      </div>
+      <PublicCardImage kind="service" src={service.imageUrl} compactPlaceholder />
       <div className="flex flex-col gap-3 p-4">
         <div className="flex flex-col gap-1.5">
           <h3 className="text-base font-bold text-ink">{service.name}</h3>

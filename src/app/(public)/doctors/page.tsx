@@ -12,6 +12,7 @@ import { prisma, runInTenantScope } from '@/core/db'
 import { resolveTenantId } from '@/app/_shell/tenant'
 import type { TenantId } from '@/core/types'
 import { Icon } from '@/core/components/icons'
+import { PublicCardImage } from '@/app/_public/card-image'
 import { PERSIAN_LIST_SEPARATOR } from '@/core/localization'
 
 import { PUBLIC_DOCTORS, publicDoctors, type PublicDoctor } from '@/modules/public-site'
@@ -53,16 +54,7 @@ function DoctorCard({
 }) {
   return (
     <div className="flex flex-col overflow-hidden rounded-[18px] border border-line bg-surface">
-      <div className="aspect-square bg-brand-100">
-        {doctor.avatarUrl === null ? (
-          <div className="grid size-full place-items-center text-brand-300">
-            <Icon name="doctor" size="action" />
-          </div>
-        ) : (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={doctor.avatarUrl} alt={doctor.name} className="size-full object-cover" />
-        )}
-      </div>
+      <PublicCardImage kind="doctor" src={doctor.avatarUrl} compactPlaceholder />
       <div className="flex flex-col gap-3 p-4">
         <div className="flex flex-col gap-1">
           <h3 className="text-[13px] font-bold text-ink">{doctor.name}</h3>

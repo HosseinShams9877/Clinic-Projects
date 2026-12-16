@@ -36,14 +36,17 @@ import { asClinicId, asTenantId, asUserId, type TenantId, type UserId } from '@/
 import type { TenantContext } from '@/core/tenant'
 import { DEFAULT_CYCLE_SETTINGS } from '@/modules/cycles'
 import { MESSAGES as SETTINGS_MESSAGES } from '@/modules/settings'
-import { MESSAGES as ROLES_MESSAGES } from '@/modules/roles-permissions/catalog'
+import { MESSAGES as ROLES_MESSAGES } from '@/modules/roles-permissions'
 import { readSettingsSurface, readToggles, readWorkingHours } from '@/modules/settings'
+import { removeFile } from '@/modules/storage'
 import type { PanelSession } from '@/app/_shell/session'
 import type { PrismaClient } from '@prisma/client'
 
 import {
   addHolidayAction,
   addShiftAction,
+  removeClinicAboutAction,
+  removeClinicHeroAction,
   removeHolidayAction,
   removeShiftAction,
   saveBookingAction,
@@ -82,6 +85,10 @@ vi.mock('@/app/_shell/session', async (importOriginal) => {
 })
 
 vi.mock('next/cache', () => ({ revalidatePath: () => {} }))
+vi.mock('@/modules/storage', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/modules/storage')>(),
+  removeFile: vi.fn(async () => true),
+}))
 
 let database: TestDatabase
 let unscoped: PrismaClient
@@ -141,6 +148,30 @@ function managerSession(): PanelSession {
 async function surface() {
   return readSettingsSurface(unscoped as never, TENANT_ID)
 }
+
+describe('site image removal', () => {
+  it('clears only the selected image and can remove a legacy image without a storage key', async () => {
+    const heroImageKey = 'settings-tabs/clinic-settings-tabs/clinic/clinic-settings-tabs-heroImage/example.jpg'
+    const aboutImageUrl = '/legacy-about.jpg'
+    await unscoped.clinic.update({
+      where: { id: CLINIC_ID },
+      data: { heroImageUrl: `/uploads/${heroImageKey}`, heroImageKey, heroImageBackend: 'public', aboutImageUrl },
+    })
+    vi.mocked(removeFile).mockClear()
+
+    expect(await removeClinicHeroAction()).toEqual({ ok: true, url: null })
+    expect((await surface()).images).toMatchObject({
+      heroImageUrl: null, heroImageKey: null, heroImageBackend: null, aboutImageUrl,
+    })
+    expect(removeFile).toHaveBeenCalledExactlyOnceWith({ key: heroImageKey, backend: 'public' })
+
+    expect(await removeClinicAboutAction()).toEqual({ ok: true, url: null })
+    expect((await surface()).images).toMatchObject({
+      heroImageUrl: null, aboutImageUrl: null, aboutImageKey: null, aboutImageBackend: null,
+    })
+    expect(removeFile).toHaveBeenCalledTimes(1)
+  })
+})
 
 describe('saveIdentityAction — «اطلاعات کلینیک»', () => {
   it('writes the tenant name and the clinic contact facts, and reads them back', async () => {
@@ -422,6 +453,7 @@ describe('the door the whole page sits behind', () => {
       ok: false,
       message: ROLES_MESSAGES['permission.denied'],
     })
+    expect(await removeClinicHeroAction()).toEqual({ ok: false, message: ROLES_MESSAGES['permission.denied'] })
 
     // Nothing was written: the seeded name is the seeded name.
     expect((await surface()).identity.tenantName).toBe('کلینیک الف')

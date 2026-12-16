@@ -52,6 +52,8 @@ export const IDENTITY_IMAGES_FIELDS = Object.freeze({
   empty: 'تصویری ثبت نشده است.',
   noFile: 'لطفاً ابتدا یک تصویر انتخاب کنید.',
   save: 'ذخیره تصویر',
+  remove: 'حذف تصویر',
+  updateFailed: 'تغییر تصویر ذخیره نشد. صفحه را تازه کنید و دوباره تلاش کنید.',
   sessionExpired: 'نشست شما منقضی شده است. لطفاً دوباره وارد شوید.',
   clinicNotFound: 'کلینیک پیدا نشد.',
 }) satisfies Record<string, string>

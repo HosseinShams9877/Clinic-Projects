@@ -26,11 +26,11 @@
  * the hours at request time; a write the page did not re-read is a holiday the next
  * customer's grid still offers a slot on.
  *
- * ## Why the two image actions are separate
+ * ## Why each image has its own actions
  *
  * The site's home hero and its about picture are two separate facts about the
  * clinic, and a single action that took a "which one" argument would be an action
- * a caller could aim at the wrong field. Two names, two writes, one shared body.
+ * a caller could aim at the wrong field. The actions share the same write path.
  */
 
 'use server'
@@ -40,11 +40,12 @@ import { z } from 'zod'
 
 import { prisma, runInTenantScope } from '@/core/db'
 import type { TransactionClient } from '@/core/db/scope'
-import { AutomaticMessageKind, isMember } from '@/core/constants'
+import { AutomaticMessageKind, isMember, Permission } from '@/core/constants'
 import { DomainError } from '@/core/types'
 import type { TenantContext } from '@/core/tenant'
 import { normalizeDigits, asLocalTime } from '@/core/localization'
 import { removeFile, storeFile, type StoredFile } from '@/modules/storage'
+import { requirePermission } from '@/modules/roles-permissions'
 
 import { moduleFailureMessage } from '@/app/_shared/module-failure'
 import type { Panel } from '@/app/_shell/navigation'
@@ -269,7 +270,7 @@ export async function removeOverrideAction(module: string): Promise<ActionResult
 
 /** The answer an image upload reads, richer because the form shows the stored URL. */
 export type UploadResult =
-  | { readonly ok: true; readonly url: string }
+  | { readonly ok: true; readonly url: string | null }
   | { readonly ok: false; readonly message: string }
 
 /** The fields an image-upload form sends, as the form holds them. */
@@ -277,47 +278,56 @@ export interface ClinicImageInput {
   readonly filename: string
   readonly contentType: string
   readonly bytes: Uint8Array
-  readonly previousKey?: string
-  readonly previousBackend?: 'vercel-blob' | 'public'
 }
 
 /** «تصویر صفحه‌ی اصلی» — stores the hero image on the clinic row. */
 export async function uploadClinicHeroAction(
   input: ClinicImageInput,
 ): Promise<UploadResult> {
-  return uploadClinicImage('heroImage', input)
+  return changeClinicImage('heroImage', input)
 }
 
 /** «تصویر درباره ما» — stores the about image on the clinic row. */
 export async function uploadClinicAboutAction(
   input: ClinicImageInput,
 ): Promise<UploadResult> {
-  return uploadClinicImage('aboutImage', input)
+  return changeClinicImage('aboutImage', input)
 }
 
-/**
- * The one upload path the two actions share.
- *
- * The clinic is resolved inside the tenant scope, because a caller that could name
- * a clinic id would be a caller that could write into another tenant's row. The
- * bytes are stored under the clinic's own folder and the row's three columns are
- * updated in one write, because a URL without its backend and key is a URL a delete
- * or a fallback cannot resolve later.
- */
-async function uploadClinicImage(
+export async function removeClinicHeroAction(): Promise<UploadResult> {
+  return changeClinicImage('heroImage', null)
+}
+
+export async function removeClinicAboutAction(): Promise<UploadResult> {
+  return changeClinicImage('aboutImage', null)
+}
+
+async function changeClinicImage(
   field: 'heroImage' | 'aboutImage',
-  input: ClinicImageInput,
+  input: ClinicImageInput | null,
 ): Promise<UploadResult> {
   const session = await resolveStaffPanel(SETTINGS_PANEL).catch(() => null)
   if (session === null) {
     return { ok: false, message: IDENTITY_IMAGES_FIELDS.sessionExpired }
   }
+  try {
+    requirePermission(session.permissions, Permission.ManageClinicSettings)
+  } catch (error) {
+    return { ok: false, message: moduleFailureMessage(error) }
+  }
 
+  const urlField = `${field}Url` as const
+  const keyField = `${field}Key` as const
+  const backendField = `${field}Backend` as const
   const clinic = await runInTenantScope(session.permissions, prisma(), (tx) =>
     tx.clinic.findFirst({
       where: { tenantId: session.permissions.tenantId },
       orderBy: { createdAt: 'asc' },
-      select: { id: true },
+      select: {
+        id: true,
+        heroImageUrl: true, heroImageKey: true, heroImageBackend: true,
+        aboutImageUrl: true, aboutImageKey: true, aboutImageBackend: true,
+      },
     }),
   ).catch(() => null)
 
@@ -325,50 +335,63 @@ async function uploadClinicImage(
     return { ok: false, message: IDENTITY_IMAGES_FIELDS.clinicNotFound }
   }
 
-  let stored: StoredFile
+  let stored: StoredFile | null = null
   try {
-    stored = await storeFile({
-      scope: {
-        tenantId: session.permissions.tenantId,
-        clinicId: clinic.id as never,
-        userId: session.permissions.userId,
-      },
-      kind: 'clinic',
-      ownerId: `${clinic.id}-${field}`,
-      filename: input.filename,
-      contentType: input.contentType,
-      bytes: input.bytes,
-    })
+    if (input !== null) {
+      stored = await storeFile({
+        scope: {
+          tenantId: session.permissions.tenantId,
+          clinicId: clinic.id as never,
+          userId: session.permissions.userId,
+        },
+        kind: 'clinic',
+        ownerId: `${clinic.id}-${field}`,
+        filename: input.filename,
+        contentType: input.contentType,
+        bytes: input.bytes,
+      })
+    }
   } catch (error) {
     return { ok: false, message: moduleFailureMessage(error) }
   }
 
   const result = await runInTenantScope(session.permissions, prisma(), (tx) =>
-    tx.clinic
-      .updateMany({
-        where: { id: clinic.id, tenantId: session.permissions.tenantId },
-        data: {
-          [`${field}Url`]: stored.url,
-          [`${field}Backend`]: stored.backend,
-          [`${field}Key`]: stored.key,
-        },
-      })
-      .then((written) => (written.count === 1 ? { ok: true as const } : { ok: false as const })),
-  ).catch(() => ({ ok: false as const }))
+    tx.clinic.updateMany({
+      // A concurrent change must win over removal of the earlier file.
+      where: {
+        id: clinic.id,
+        tenantId: session.permissions.tenantId,
+        [urlField]: clinic[urlField],
+        [keyField]: clinic[keyField],
+        [backendField]: clinic[backendField],
+      },
+      data: {
+        [urlField]: stored?.url ?? null,
+        [keyField]: stored?.key ?? null,
+        [backendField]: stored?.backend ?? null,
+      },
+    }),
+  ).catch(() => null)
 
-  if (!result.ok) {
-    await removeFile({ key: stored.key, backend: stored.backend })
-    return { ok: false, message: IDENTITY_IMAGES_FIELDS.clinicNotFound }
+  if (result?.count !== 1) {
+    if (stored !== null) await removeClinicImageFile(stored.key, stored.backend)
+    return { ok: false, message: IDENTITY_IMAGES_FIELDS.updateFailed }
   }
 
-  if (input.previousKey !== undefined && input.previousBackend !== undefined) {
-    await removeFile({ key: input.previousKey, backend: input.previousBackend })
-  }
+  await removeClinicImageFile(clinic[keyField], clinic[backendField])
 
   revalidatePath(SETTINGS_PATH)
   revalidatePath('/')
   revalidatePath('/about')
-  return { ok: true, url: stored.url }
+  return { ok: true, url: stored?.url ?? null }
+}
+
+async function removeClinicImageFile(key: string | null, backend: string | null) {
+  if (key === null) return
+  if (backend === 'vercel-blob') await removeFile({ key, backend })
+  if (backend === 'public' || backend === 'vercel-blob') {
+    await removeFile({ key, backend: 'public' })
+  }
 }
 
 /** A `template:<kind>:<channel>` field's two names, as the messages tab sends them. */

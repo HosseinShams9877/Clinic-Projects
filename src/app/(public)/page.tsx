@@ -5,10 +5,11 @@
  */
 
 import Link from 'next/link'
-import Image from 'next/image' // <-- استفاده از Next Image
+import Image from 'next/image'
 
-import { prisma, runInTenantScope, unscopedPrisma } from '@/core/db'
+import { prisma, runInTenantScope } from '@/core/db'
 import { resolveTenantId } from '@/app/_shell/tenant'
+import { PublicCardImage } from '@/app/_public/card-image'
 import { Icon } from '@/core/components/icons'
 import {
   formatMoney,
@@ -20,6 +21,7 @@ import {
 import {
   PUBLIC_HOME,
   publicBeforeAfter,
+  publicClinicImages,
   publicDoctors,
   publicServices,
   type PublicDoctor,
@@ -32,14 +34,19 @@ export const metadata = { title: PUBLIC_HOME.hero.title }
 export default async function HomePage() {
   const tenantId = await resolveTenantId()
   const { services, doctors, gallery, clinic } = await readHome(tenantId)
+  const hasGallery = gallery.length > 0
 
   return (
     <>
       <Hero heroImageUrl={clinic?.heroImageUrl} />
       <TrustBar />
       <ServicesSection services={services} />
-      <DoctorsSection doctors={doctors} />
-      <BeforeAfterSection gallery={gallery} />
+      <div className="bg-bg px-[var(--content-pad)] py-12 panel:px-[var(--content-pad-sm)]">
+        <div className={`mx-auto grid max-w-[1200px] gap-8 ${hasGallery ? 'panel:grid-cols-2' : ''}`}>
+          {hasGallery && <BeforeAfterSection gallery={gallery} />}
+          <DoctorsSection doctors={doctors} fullWidth={!hasGallery} />
+        </div>
+      </div>
     </>
   )
 }
@@ -52,7 +59,7 @@ function Hero({ heroImageUrl }: { readonly heroImageUrl?: string | null }) {
       className="px-[var(--content-pad)] py-[72px] panel:px-[var(--content-pad-sm)]"
       style={{ backgroundImage: 'linear-gradient(105deg, var(--brand-50) 0%, var(--bg-alt) 55%, var(--surface-sunken) 100%)' }}
     >
-      <div className="mx-auto grid w-full max-w-[1200px] items-center gap-10 panel:grid-cols-2 panel:gap-[40px]">
+      <div className={`mx-auto grid w-full max-w-[1200px] items-center gap-10 ${heroImageUrl ? 'panel:grid-cols-2' : ''}`}>
         <div className="flex flex-col gap-5">
           <span className="inline-flex w-fit items-center rounded-full bg-surface/70 px-3.5 py-1.5 text-xs font-semibold text-brand-700">
             {hero.badge}
@@ -77,23 +84,18 @@ function Hero({ heroImageUrl }: { readonly heroImageUrl?: string | null }) {
             </Link>
           </div>
         </div>
-        <div className="relative aspect-[16/11] overflow-hidden rounded-[24px] bg-brand-100">
-          {/* استفاده از Next Image */}
-          {heroImageUrl ? (
+        {heroImageUrl ? (
+          <div className="relative aspect-[16/11] overflow-hidden rounded-[24px] bg-brand-50">
             <Image
               src={heroImageUrl}
-              alt="Hero"
+              alt=""
               fill
               sizes="(max-width: 768px) 100vw, 50vw"
               className="object-cover"
               priority
             />
-          ) : (
-            <div className="grid size-full place-items-center">
-              <Icon name="treatment" size="action" />
-            </div>
-          )}
-        </div>
+          </div>
+        ) : null}
       </div>
     </section>
   )
@@ -123,7 +125,6 @@ function TrustBar() {
   )
 }
 
-/** §32 — the catalogue's cards, with the floating icon on the image's edge. */
 function ServicesSection({ services }: { readonly services: readonly PublicService[] }) {
   const copy = PUBLIC_HOME.services
   return (
@@ -133,7 +134,7 @@ function ServicesSection({ services }: { readonly services: readonly PublicServi
         {services.length === 0 ? (
           <p className="text-sm text-ink-2">{copy.empty}</p>
         ) : (
-          <div className="grid gap-6 panel:grid-cols-2 panel:gap-6 desktop:grid-cols-3">
+          <div className="grid grid-cols-2 gap-3 panel:grid-cols-6">
             {services.slice(0, 6).map((service) => (
               <ServiceCard key={service.id} service={service} copy={copy} />
             ))}
@@ -156,15 +157,8 @@ function ServiceCard({
       href={`/service/${service.id}`}
       className="group relative flex flex-col overflow-hidden rounded-[18px] border border-line bg-surface no-underline transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-[3px] hover:border-brand-300 hover:shadow-2"
     >
-      <div className="relative aspect-[4/3] bg-brand-100">
-        <div className="grid size-full place-items-center text-brand-300">
-          <Icon name="treatment" size="action" />
-        </div>
-        <span className="absolute bottom-0 left-1/2 grid size-[34px] -translate-x-1/2 translate-y-1/2 place-items-center rounded-full border-[3px] border-surface bg-brand-50 text-brand">
-          <Icon name="appointment" size="compact" />
-        </span>
-      </div>
-      <div className="flex flex-col items-center gap-2 p-4 text-center">
+      <PublicCardImage kind="service" src={service.imageUrl} />
+      <div className="flex flex-1 flex-col items-center gap-2 p-3 text-center">
         <h3 className="text-sm font-bold text-ink">{service.name}</h3>
         <p className="line-clamp-2 text-xs leading-6 text-ink-2">
           {service.siteDescription ?? service.category}
@@ -175,7 +169,7 @@ function ServiceCard({
             {renderMessage(copy.duration, { minutes: toPersianDigits(service.durationMinutes) })}
           </span>
         </div>
-        <p className="mt-1 text-[13px] font-bold text-brand-700">
+        <p className="mt-auto pt-1 text-[13px] font-bold text-brand-700">
           {service.showPriceOnSite ? `${copy.priceFrom} ${formatMoney(service.price)}` : copy.priceFrom}
         </p>
       </div>
@@ -184,22 +178,23 @@ function ServiceCard({
 }
 
 /** §33 — the team's cards, square images and an arrow that inverts on hover. */
-function DoctorsSection({ doctors }: { readonly doctors: readonly PublicDoctor[] }) {
+function DoctorsSection({ doctors, fullWidth }: {
+  readonly doctors: readonly PublicDoctor[]
+  readonly fullWidth: boolean
+}) {
   const copy = PUBLIC_HOME.doctors
   return (
-    <section className="bg-bg px-[var(--content-pad)] py-16 panel:px-[var(--content-pad-sm)]">
-      <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-8">
-        <SectionHeader title={copy.title} lead={copy.lead} action={{ href: '/doctors', label: copy.viewAll }} />
-        {doctors.length === 0 ? (
-          <p className="text-sm text-ink-2">{copy.empty}</p>
-        ) : (
-          <div className="grid gap-6 panel:grid-cols-2 desktop:grid-cols-4">
-            {doctors.slice(0, 4).map((doctor) => (
-              <DoctorCard key={doctor.id} doctor={doctor} copy={copy} />
-            ))}
-          </div>
-        )}
-      </div>
+    <section className="flex min-w-0 flex-col gap-4">
+      <SectionHeader title={copy.title} lead={copy.lead} action={{ href: '/doctors', label: copy.viewAll }} />
+      {doctors.length === 0 ? (
+        <p className="text-sm text-ink-2">{copy.empty}</p>
+      ) : (
+        <div className={`grid grid-cols-2 gap-3 ${fullWidth ? 'panel:grid-cols-4' : ''}`}>
+          {doctors.slice(0, 4).map((doctor) => (
+            <DoctorCard key={doctor.id} doctor={doctor} copy={copy} />
+          ))}
+        </div>
+      )}
     </section>
   )
 }
@@ -213,11 +208,7 @@ function DoctorCard({
 }) {
   return (
     <div className="flex flex-col overflow-hidden rounded-[18px] border border-line bg-surface">
-      <div className="aspect-square bg-brand-100">
-        <div className="grid size-full place-items-center text-brand-300">
-          <Icon name="doctor" size="action" />
-        </div>
-      </div>
+      <PublicCardImage kind="doctor" src={doctor.avatarUrl} />
       <div className="flex flex-col gap-3 p-4">
         <div className="flex flex-col gap-1">
           <h3 className="text-[13px] font-bold text-ink">{doctor.name}</h3>
@@ -237,7 +228,6 @@ function DoctorCard({
   )
 }
 
-/** §34 — the gallery, consent-filtered by the read and rendered as two-image grids. */
 function BeforeAfterSection({
   gallery,
 }: {
@@ -245,40 +235,22 @@ function BeforeAfterSection({
 }) {
   const copy = PUBLIC_HOME.beforeAfter
   return (
-    <section className="px-[var(--content-pad)] py-16 panel:px-[var(--content-pad-sm)]">
-      <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-8">
-        <SectionHeader title={copy.title} lead={copy.lead} />
-        {gallery.length === 0 ? (
-          <p className="text-sm text-ink-2">{copy.empty}</p>
-        ) : (
-          <div className="grid gap-6 panel:grid-cols-2 desktop:grid-cols-3">
-            {gallery.slice(0, 6).map((image) => (
-              <div key={image.id} className="grid grid-cols-2 gap-[3px] overflow-hidden rounded-[14px]">
-                <PairPane label={copy.before} path={image.path} />
-                <PairPane label={copy.after} path={image.path} />
-              </div>
-            ))}
+    <section className="flex min-w-0 flex-col gap-4">
+      <SectionHeader title={copy.title} />
+      <div className="grid grid-cols-2 gap-3">
+        {gallery.slice(0, 6).map((image) => (
+          <div key={image.id} className="relative aspect-[4/3] overflow-hidden rounded-lg bg-surface">
+            <Image
+              src={image.path}
+              alt={image.caption ?? copy.title}
+              fill
+              sizes="(max-width: 1024px) 50vw, 25vw"
+              className="object-contain"
+            />
           </div>
-        )}
+        ))}
       </div>
     </section>
-  )
-}
-
-function PairPane({ label, path }: { readonly label: string; readonly path: string }) {
-  return (
-    <div className="relative aspect-square bg-brand-100">
-      <Image
-        src={path}
-        alt={label}
-        fill
-        sizes="(max-width: 768px) 50vw, 33vw"
-        className="object-cover"
-      />
-      <span className="absolute inset-x-0 bottom-0 bg-[var(--overlay)] py-1.5 text-center text-[11.5px] font-medium text-ink-inverse">
-        {label}
-      </span>
-    </div>
   )
 }
 
@@ -288,14 +260,14 @@ function SectionHeader({
   action,
 }: {
   readonly title: string
-  readonly lead: string
+  readonly lead?: string
   readonly action?: { readonly href: string; readonly label: string }
 }) {
   return (
     <div className="flex flex-col items-start justify-between gap-3 panel:flex-row panel:items-end">
       <div className="flex flex-col gap-2">
         <h2 className="text-2xl font-bold text-ink">{title}</h2>
-        <p className="text-sm text-ink-2">{lead}</p>
+        {lead && <p className="text-sm text-ink-2">{lead}</p>}
       </div>
       {action === undefined ? null : (
         <Link
@@ -316,18 +288,13 @@ function SectionHeader({
 async function readHome(tenantId: Awaited<ReturnType<typeof resolveTenantId>>) {
   if (tenantId === null) return { services: [], doctors: [], gallery: [], clinic: null }
 
-  // خواندن اطلاعات کلینیک (شامل عکس هیرو)
-  const clinicRow = await unscopedPrisma().clinic.findFirst({
-    where: { tenantId, isActive: true },
-    select: { heroImageUrl: true, aboutImageUrl: true, name: true },
-  })
-
   return runInTenantScope({ tenantId, clinicId: null, role: 'public', userId: 'public' }, prisma(), async (tx) => {
-    const [services, doctors, gallery] = await Promise.all([
+    const [services, doctors, gallery, clinic] = await Promise.all([
       publicServices(tx, tenantId),
       publicDoctors(tx, tenantId),
       publicBeforeAfter(tx, tenantId),
+      publicClinicImages(tx, tenantId),
     ])
-    return { services, doctors, gallery, clinic: clinicRow }
+    return { services, doctors, gallery, clinic }
   })
 }
