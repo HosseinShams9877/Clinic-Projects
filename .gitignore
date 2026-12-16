@@ -115,6 +115,7 @@ pnpm-debug.log*
 # They live in the database or a configured path outside the repository.
 uploads/
 public/uploads/
+!/src/app/uploads/
 storage/
 
 # ── Operating system ─────────────────────────────────────────────────────────
