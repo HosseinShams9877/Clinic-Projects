@@ -114,7 +114,7 @@ pnpm-debug.log*
 # Before/after images are customer medical media and are never committed.
 # They live in the database or a configured path outside the repository.
 uploads/
-public/uploads/
+
 !/src/app/uploads/
 storage/
 
