@@ -91,7 +91,9 @@ export function keyOf(parts: StorageKeyParts): string {
  */
 export function parseKey(key: string): StorageKeyParts | null {
   const segments = key.split('/')
-  if (segments.length !== 5) return null
+  if (segments.length !== 5 || segments.some((part) => !/^[a-zA-Z0-9._-]+$/.test(part) || part === '.' || part === '..')) {
+    return null
+  }
   const tenantSlug = segments[0] ?? ''
   const clinicSegment = segments[1] ?? ''
   const kind = segments[2] ?? ''

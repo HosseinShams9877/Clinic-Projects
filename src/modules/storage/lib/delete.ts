@@ -16,21 +16,19 @@
 import { del } from '@vercel/blob'
 
 import { parseKey, publicPathOf } from './paths'
+import { storageMode } from './resolve'
 import type { StoredFile } from '../types'
 
-/** Removes the file a `StoredFile` names, from the backend that answered. */
+/** Removes the writable copy of a stored file, if present. */
 export async function removeFile(file: Pick<StoredFile, 'key' | 'backend'>): Promise<boolean> {
-  const parts = parseKey(file.key)
-  if (parts === null) return false
+  const mode = storageMode()
+  if (mode === 'read-only' || parseKey(file.key) === null) return false
 
-  if (file.backend === 'vercel-blob') {
-    return removeFromBlob(file.key)
-  }
+  if (mode === 'blob') return file.backend === 'vercel-blob' && removeFromBlob(file.key)
   return removeFromPublic(file.key)
 }
 
 async function removeFromBlob(key: string): Promise<boolean> {
-  if ((process.env.BLOB_READ_WRITE_TOKEN ?? '') === '') return false
   try {
     await del(key)
     return true

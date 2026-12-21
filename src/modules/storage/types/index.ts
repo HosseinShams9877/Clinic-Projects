@@ -1,10 +1,8 @@
 /**
  * The storage module's public types.
  *
- * The module stores a file in two places — Vercel Blob and the public folder —
- * and records which one succeeded. The record is per-file, because the fallback
- * is per-file: a file uploaded while the blob store was unreachable lives only
- * in `public`, and a later reader must know that without retrying the blob.
+ * The module records the backend and key used for each file. Older records can
+ * name either backend independently of the current deployment.
  *
  * Every path carries the tenant and the clinic, because the public folder is
  * shared by every tenant the installation serves and a path without them would

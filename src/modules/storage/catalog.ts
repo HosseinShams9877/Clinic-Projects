@@ -14,6 +14,7 @@ export const MESSAGES = {
   'storage.unsupportedType': 'فرمت فایل پشتیبانی نمی‌شود.',
   'storage.writeFailed': 'ذخیره‌ی فایل ناموفق بود. لطفاً دوباره تلاش کنید.',
   'storage.blobUnavailable': 'سرویس ذخیره‌سازی در دسترس نیست. لطفاً بعداً تلاش کنید.',
+  'storage.readOnly': 'ذخیره‌سازی تصاویر فقط خواندنی است. برای آپلود روی Vercel باید Vercel Blob تنظیم شود.',
   'storage.notFound': 'فایل مورد نظر یافت نشد.',
 } as const
 
