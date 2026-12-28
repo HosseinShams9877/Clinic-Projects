@@ -37,7 +37,7 @@
 
 import type { ReactNode } from 'react'
 
-import { prisma, runInTenantScope } from '@/core/db'
+import { prisma, runInTenantReadScope } from '@/core/db'
 import { ROLE_LABELS } from '@/core/localization'
 import { formatDate, todayLocalDate } from '@/core/localization'
 import { realClock } from '@/core/lib/clock'
@@ -74,10 +74,10 @@ function notificationsHrefFor(panel: Panel): string {
  * is preferred, with the tenant's name as the fallback a single-clinic tenant carries.
  */
 async function loadClinicLabel(
-  permissions: Parameters<typeof runInTenantScope>[0],
+  permissions: Parameters<typeof runInTenantReadScope>[0],
   tenantId: string,
 ): Promise<string> {
-  const identity = await runInTenantScope(permissions, prisma(), (tx) => readIdentity(tx, tenantId))
+  const identity = await runInTenantReadScope(permissions, prisma(), (tx) => readIdentity(tx, tenantId))
   return identity.clinicName.trim() || identity.tenantName.trim()
 }
 

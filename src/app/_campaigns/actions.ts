@@ -47,16 +47,19 @@ import type { TransactionClient } from '@/core/db/scope'
 import type { TenantContext } from '@/core/tenant'
 import { DomainError } from '@/core/types'
 import { realClock } from '@/core/lib/clock'
-import { asLocalDate, asLocalTime, toUtcInstant } from '@/core/localization'
+import { addLocalDays, asLocalDate, asLocalTime, fromUtcInstant, toUtcInstant } from '@/core/localization'
 
 import { CAMPAIGNS_PAGE } from '@/app/catalog'
 import { resolveAnyStaffPanel } from '@/app/_shell/session'
 import { moduleFailureMessage } from '@/app/_shared/module-failure'
+import { readSendSettings } from '@/modules/messages'
 import {
   type CampaignInput,
   activateCampaign,
-  approveCampaign,
+  approveAndScheduleCampaign,
   createCampaign,
+  ensureCampaignsDispatchJob,
+  retryCampaignDelivery,
   previewCampaignAudience,
   pauseCampaign,
   resumeCampaign,
@@ -279,11 +282,24 @@ export async function createCampaignAction(
   const parsed = parseSchedule(input)
   if (!parsed.ok) return parsed
 
-  const result = await inTenantScope(({ tx, ctx }) =>
-    createCampaign({
+  const result = await inTenantScope(async ({ tx, ctx }) => {
+    const now = realClock()
+    const schedule = parsed.value
+    const settings = await readSendSettings(tx, ctx.tenantId)
+    let scheduledAt = schedule.scheduledAt
+    if (schedule.scheduleKind === 'DAILY_AT' && schedule.scheduledTime !== null) {
+      const today = fromUtcInstant(now, settings.utcOffsetMinutes).localDate
+      const time = asLocalTime(schedule.scheduledTime)
+      const todayAt = toUtcInstant(today, time, settings.utcOffsetMinutes)
+      scheduledAt = todayAt >= now ? todayAt : toUtcInstant(addLocalDays(today, 1), time, settings.utcOffsetMinutes)
+    } else if (input.localDate.trim() !== '' && schedule.scheduleKind !== 'DAILY_AT') {
+      const time = input.localTime.trim() || (schedule.scheduleKind === 'MONTHLY_DAY' ? '00:00' : '09:00')
+      scheduledAt = toUtcInstant(asLocalDate(input.localDate), asLocalTime(time), settings.utcOffsetMinutes)
+    }
+    await createCampaign({
       tx,
       ctx,
-      now: realClock(),
+      now,
       input: {
         name: input.name,
         type,
@@ -291,13 +307,14 @@ export async function createCampaignAction(
         audienceGroupId: input.audienceGroupId,
         messageText: input.messageText,
         scheduleKind: parsed.value.scheduleKind,
-        scheduledAt: parsed.value.scheduledAt,
+        scheduledAt,
         scheduledTime: parsed.value.scheduledTime,
         isRecurring: input.isRecurring,
         dailyCap: parsed.value.dailyCap,
       },
-    }).then(() => SUCCESS),
-  )
+    })
+    return SUCCESS
+  })
   if (!('succeeded' in result)) return result
   revalidateCampaigns()
   return { ok: true }
@@ -318,15 +335,13 @@ export async function submitCampaignAction(campaignId: string): Promise<ActionRe
 /**
  * «تأیید» — the gate's first half, and the one column-pair it writes.
  *
- * The module refuses an approver who created the draft, and the sentence for it is the
- * catalog's own — the page names it beside the button, because a manager who is both the
- * draft's author and the panel's only approver is a manager reading the sentence and
- * asking a colleague, not a manager reading a refusal and not knowing why.
+ * Approval and activation are recorded together before the worker can stage sends.
  */
 export async function approveCampaignAction(campaignId: string): Promise<ActionResult> {
-  const result = await inTenantScope(({ tx, ctx }) =>
-    approveCampaign({ tx, ctx, campaignId, now: realClock() }).then(() => SUCCESS),
-  )
+  const result = await inTenantScope(async ({ tx, ctx }) => {
+    await approveAndScheduleCampaign({ tx, ctx, campaignId, now: realClock() })
+    return SUCCESS
+  })
   if (!('succeeded' in result)) return result
   revalidateCampaigns()
   return { ok: true }
@@ -334,9 +349,11 @@ export async function approveCampaignAction(campaignId: string): Promise<ActionR
 
 /** «فعال کردن» — the gate's second half, and the edge immutable rule 4 is about. */
 export async function activateCampaignAction(campaignId: string): Promise<ActionResult> {
-  const result = await inTenantScope(({ tx, ctx }) =>
-    activateCampaign({ tx, ctx, campaignId }).then(() => SUCCESS),
-  )
+  const result = await inTenantScope(async ({ tx, ctx }) => {
+    await activateCampaign({ tx, ctx, campaignId })
+    await ensureCampaignsDispatchJob({ tx, tenantId: ctx.tenantId, now: realClock() })
+    return SUCCESS
+  })
   if (!('succeeded' in result)) return result
   revalidateCampaigns()
   return { ok: true }
@@ -354,12 +371,23 @@ export async function pauseCampaignAction(campaignId: string): Promise<ActionRes
 
 /** «از سرگیری» — the reverse, on the same row. */
 export async function resumeCampaignAction(campaignId: string): Promise<ActionResult> {
-  const result = await inTenantScope(({ tx, ctx }) =>
-    resumeCampaign({ tx, ctx, campaignId }).then(() => SUCCESS),
-  )
+  const result = await inTenantScope(async ({ tx, ctx }) => {
+    await resumeCampaign({ tx, ctx, campaignId })
+    await ensureCampaignsDispatchJob({ tx, tenantId: ctx.tenantId, now: realClock() })
+    return SUCCESS
+  })
   if (!('succeeded' in result)) return result
   revalidateCampaigns()
   return { ok: true }
+}
+
+export async function retryCampaignDeliveryAction() {
+  const result = await inTenantScope(({ tx, ctx }) =>
+    retryCampaignDelivery({ tx, ctx, now: realClock() }),
+  )
+  if ('ok' in result) return result
+  revalidateCampaigns()
+  return { ok: true, ...result } as const
 }
 
 /* ── The scope every action runs in ────────────────────────────────────────── */
@@ -425,12 +453,15 @@ function parseSchedule(input: CampaignFormInput): Parsed<ParsedSchedule> {
   }
 
   if (input.scheduleKind === 'DAILY_AT') {
+    if (input.localTime.trim() === '') {
+      return { ok: false, message: CAMPAIGNS_PAGE.builder.validation.scheduleRequired }
+    }
     return {
       ok: true,
       value: {
         scheduleKind: 'DAILY_AT',
-        scheduledAt: realClock(),
-        scheduledTime: input.localTime.trim() === '' ? null : asLocalTime(input.localTime),
+        scheduledAt: null,
+        scheduledTime: asLocalTime(input.localTime),
         dailyCap: parsedCap,
       },
     }
@@ -445,7 +476,7 @@ function parseSchedule(input: CampaignFormInput): Parsed<ParsedSchedule> {
       value: {
         scheduleKind: 'MONTHLY_DAY',
         scheduledAt: toUtcInstant(asLocalDate(input.localDate), asLocalTime('00:00')),
-        scheduledTime: null,
+        scheduledTime: input.localTime.trim() ? asLocalTime(input.localTime) : null,
         dailyCap: parsedCap,
       },
     }

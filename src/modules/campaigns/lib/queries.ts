@@ -14,7 +14,7 @@ import { evaluateGroup, loadAudienceGroup } from '@/modules/audience-groups'
 
 import type { CampaignResults, CampaignRow } from '../types'
 import { loadOwnCampaign } from './manage'
-import { countCampaignAppointments } from './attribution'
+import { EXCLUDED_STATUSES } from './attribution'
 
 /** The campaigns the results table lists, newest first. */
 export async function listCampaigns(
@@ -52,25 +52,51 @@ export async function campaignResults(
   tenantId: string,
   campaignId: string,
 ): Promise<CampaignResults> {
-  const [grouped, total, appointments] = await Promise.all([
+  const [result] = await campaignResultsForList(tx, tenantId, [campaignId])
+  return result!
+}
+
+/** Reads report totals in two grouped queries for the entire table. */
+export async function campaignResultsForList(
+  tx: TransactionClient,
+  tenantId: string,
+  campaignIds: readonly string[],
+): Promise<readonly CampaignResults[]> {
+  if (campaignIds.length === 0) return []
+  const where = { tenantId, campaignId: { in: [...campaignIds] } }
+  const [messages, appointments] = await Promise.all([
     tx.messageSend.groupBy({
-      by: ['status'],
-      where: { tenantId, campaignId },
+      by: ['campaignId', 'status'],
+      where,
       _count: { _all: true },
     }),
-    tx.messageSend.count({ where: { tenantId, campaignId } }),
-    countCampaignAppointments(tx, tenantId, campaignId),
+    tx.appointment.groupBy({
+      by: ['campaignId'],
+      where: { ...where, status: { notIn: [...EXCLUDED_STATUSES] } },
+      _count: { _all: true },
+    }),
   ])
+  const byCampaign = new Map<string, Map<string, number>>()
+  for (const row of messages) {
+    if (row.campaignId === null) continue
+    const counts = byCampaign.get(row.campaignId) ?? new Map<string, number>()
+    counts.set(row.status, row._count._all)
+    byCampaign.set(row.campaignId, counts)
+  }
+  const appointmentsByCampaign = new Map(appointments.map((row) => [row.campaignId, row._count._all]))
 
-  const byStatus = new Map(grouped.map((row) => [row.status, row._count._all]))
-  return Object.freeze({
-    campaignId,
-    total,
-    sent: byStatus.get('SENT') ?? 0,
-    queued: byStatus.get('QUEUED') ?? 0,
-    suppressed: byStatus.get('SUPPRESSED') ?? 0,
-    failed: byStatus.get('FAILED') ?? 0,
-    resultingAppointments: appointments,
+  return campaignIds.map((campaignId) => {
+    const counts = byCampaign.get(campaignId)
+    const count = (status: string) => counts?.get(status) ?? 0
+    return Object.freeze({
+      campaignId,
+      total: counts ? [...counts.values()].reduce((sum, value) => sum + value, 0) : 0,
+      sent: count('SENT') + count('DELIVERED'),
+      queued: count('QUEUED') + count('SUBMITTED') + count('SENDING'),
+      suppressed: count('SUPPRESSED'),
+      failed: count('FAILED'),
+      resultingAppointments: appointmentsByCampaign.get(campaignId) ?? 0,
+    })
   })
 }
 

@@ -183,17 +183,6 @@ function authorContext(): TenantContext {
   })
 }
 
-/** The second manager, who is the gate's own approver. */
-function approverContext(): TenantContext {
-  return Object.freeze({
-    userId: APPROVER_ID,
-    tenantId: TENANT_ID,
-    clinicId: CLINIC_ID,
-    role: Role.Manager,
-    overrides: Object.freeze({ granted: [], revoked: [] }),
-  })
-}
-
 describe('DoD 2 — no campaign dispatches before approval', () => {
   it('never scans a draft, even one whose scheduledAt has passed', async () => {
     const outcomes = await dispatchDueCampaigns({
@@ -219,9 +208,7 @@ describe('DoD 2 — no campaign dispatches before approval', () => {
       tenantId: TENANT_ID,
       now: NOW,
     })
-    expect(outcomes).toHaveLength(1)
-    expect(outcomes[0]?.skipped).toBe('NOT_APPROVED')
-    expect(outcomes[0]?.sent).toBe(0)
+    expect(outcomes).toHaveLength(0)
     expect(await ledgerCount()).toBe(0)
   })
 
@@ -254,7 +241,7 @@ describe('DoD 2 — no campaign dispatches before approval', () => {
     expect(outcomes).toHaveLength(1)
     expect(outcomes[0]?.skipped).toBeNull()
     expect(outcomes[0]?.evaluated).toBe(1)
-    expect(outcomes[0]?.sent).toBe(1)
+    expect(outcomes[0]?.queued).toBe(1)
     expect(await ledgerCount()).toBe(1)
   })
 })

@@ -41,7 +41,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 
-import { prisma, runInTenantScope } from '@/core/db'
+import { prisma, runInTenantReadScope } from '@/core/db'
 import { realClock } from '@/core/lib/clock'
 import {
   asLocalDate,
@@ -109,7 +109,7 @@ export default async function AdminCyclesPage({
   const filter = filterFromParam(params.filter)
   const now = realClock()
 
-  const data = await runInTenantScope(session.permissions, prisma(), async (tx) => {
+  const data = await runInTenantReadScope(session.permissions, prisma(), async (tx) => {
     const [rows, offset, services] = await Promise.all([
       clinicCycles({ tx, ctx: session.permissions }),
       readUtcOffsetMinutes(tx, session.tenantId),

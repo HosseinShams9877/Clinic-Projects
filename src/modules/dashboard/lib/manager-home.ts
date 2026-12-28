@@ -9,17 +9,11 @@
  */
 
 import type { LocalDate } from '@/core/localization'
-import { addLocalDays } from '@/core/localization'
+import { addLocalDays, fromUtcInstant } from '@/core/localization'
 import type { TransactionClient } from '@/core/db/scope'
 
 import { localDateWhere, monthStartOf, readReportOffset, toInstantRange } from '@/modules/reports'
 import { AppointmentStatus, CycleStatus } from '@/core/constants'
-
-/** The columns the day's appointment counts read. */
-const APPOINTMENT_SELECT = {
-  id: true,
-  status: true,
-} as const
 
 /**
  * The manager's home: the day ahead, the month's retention, and the queues that need
@@ -46,40 +40,33 @@ export interface ManagerHome {
 /**
  * «داشبورد من」 — the manager's own view of the clinic.
  *
- * Takes the day the caller resolved rather than reading the clock, so the home is
- * about the day the request is in and a test can be about any day.
+ * Resolves the local day from the supplied instant and the clinic offset.
  */
 export async function readManagerHome(
   tx: TransactionClient,
   tenantId: string,
-  today: LocalDate,
+  now: Date,
 ): Promise<ManagerHome> {
   const offset = await readReportOffset(tx, tenantId)
+  const today = fromUtcInstant(now, offset).localDate
   const month = toInstantRange({ from: monthStartOf(today), to: today }, offset)
 
   const [appointments, newCustomers, cycles, overdueCycles, dormantCustomers] =
     await Promise.all([
-      tx.appointment.findMany({
+      tx.appointment.groupBy({
+        by: ['status'],
         where: { tenantId, localDate: localDateWhere({ from: today, to: today }) },
-        select: APPOINTMENT_SELECT,
+        _count: { _all: true },
       }),
-      tx.customer.count({
-        where: {
-          tenantId,
-          isActive: true,
-          OR: [
-            { firstVisitAt: { gte: month.start, lt: month.endExclusive } },
-            { createdAt: { gte: month.start, lt: month.endExclusive } },
-          ],
-        },
-      }),
-      tx.treatmentCycle.findMany({
+      countNewCustomers(tx, tenantId, month),
+      tx.treatmentCycle.groupBy({
+        by: ['status'],
         where: {
           tenantId,
           startedAt: { gte: month.start, lt: month.endExclusive },
           status: { in: [CycleStatus.Completed, CycleStatus.Abandoned] },
         },
-        select: { status: true },
+        _count: { _all: true },
       }),
       tx.treatmentCycle.count({
         where: {
@@ -98,21 +85,51 @@ export async function readManagerHome(
       }),
     ])
 
-  const completed = appointments.filter((row) => row.status === AppointmentStatus.Completed).length
-  const noShows = appointments.filter((row) => row.status === AppointmentStatus.NoShow).length
-  const awaitingArrival = appointments.filter(
-    (row) => row.status === AppointmentStatus.AwaitingArrival || row.status === AppointmentStatus.Arrived,
-  ).length
+  const byAppointment = new Map(appointments.map((row) => [row.status, row._count._all]))
+  const byCycle = new Map(cycles.map((row) => [row.status, row._count._all]))
 
   return Object.freeze({
-    today: { total: appointments.length, completed, noShows, awaitingArrival },
+    today: {
+      total: appointments.reduce((sum, row) => sum + row._count._all, 0),
+      completed: byAppointment.get(AppointmentStatus.Completed) ?? 0,
+      noShows: byAppointment.get(AppointmentStatus.NoShow) ?? 0,
+      awaitingArrival:
+        (byAppointment.get(AppointmentStatus.AwaitingArrival) ?? 0) +
+        (byAppointment.get(AppointmentStatus.Arrived) ?? 0),
+    },
     month: {
       newCustomers,
-      cyclesCompleted: cycles.filter((row) => row.status === CycleStatus.Completed).length,
-      cyclesAbandoned: cycles.filter((row) => row.status === CycleStatus.Abandoned).length,
+      cyclesCompleted: byCycle.get(CycleStatus.Completed) ?? 0,
+      cyclesAbandoned: byCycle.get(CycleStatus.Abandoned) ?? 0,
     },
     overdueCycles,
     dormantCustomers,
+  })
+}
+
+/** The customer list displays only the month's new-customer count. */
+export async function readNewCustomersThisMonth(
+  tx: TransactionClient,
+  tenantId: string,
+  now: Date,
+): Promise<number> {
+  const offset = await readReportOffset(tx, tenantId)
+  const today = fromUtcInstant(now, offset).localDate
+  return countNewCustomers(tx, tenantId, toInstantRange({ from: monthStartOf(today), to: today }, offset))
+}
+
+function countNewCustomers(
+  tx: TransactionClient,
+  tenantId: string,
+  range: ReturnType<typeof toInstantRange>,
+) {
+  const withinMonth = { gte: range.start, lt: range.endExclusive }
+  return tx.customer.count({
+    where: {
+      tenantId,
+      isActive: true,
+      OR: [{ firstVisitAt: withinMonth }, { createdAt: withinMonth }],
+    },
   })
 }
 

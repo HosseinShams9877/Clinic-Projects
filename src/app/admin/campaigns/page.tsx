@@ -44,8 +44,11 @@
  */
 
 import type { Metadata } from 'next'
+import { Prisma } from '@prisma/client'
 
-import { prisma, runInTenantScope } from '@/core/db'
+import { CAMPAIGN_DELIVERY } from '@/app/_campaigns/catalog'
+
+import { prisma, runInTenantReadScope, runInTenantScope } from '@/core/db'
 import { toPersianDigits } from '@/core/localization'
 import type { IconName } from '@/core/components/icons'
 import type { AudienceGroupKey, CampaignType } from '@/core/constants'
@@ -59,7 +62,8 @@ import {
   CAMPAIGN_TYPE_DESCRIPTIONS,
   CAMPAIGN_TYPE_LABELS,
   CHANNEL_LABELS,
-  campaignResults,
+  campaignResultsForList,
+  campaignDeliveryOverview,
   listCampaigns,
 } from '@/modules/campaigns'
 import {
@@ -79,6 +83,7 @@ import {
   type TypeCard,
 } from './_components/CampaignWorkspace'
 import { NewCampaignButton } from './_components/NewCampaignButton'
+import { DeliveryOperations } from './_components/DeliveryOperations'
 import { StatusChips, type StatusChip } from './_components/StatusChips'
 
 export const metadata: Metadata = { title: CAMPAIGNS_PAGE.title }
@@ -157,18 +162,23 @@ export default async function AdminCampaignsPage({
   const page = pageFromParam(params.page)
   const presetType = asString(params[TYPE_PARAM])
 
-  const { groups, campaigns, results } = await runInTenantScope(ctx, prisma(), async (tx) => {
-    const [groups, campaigns] = await Promise.all([
-      ensureBuiltInGroups({ tx, tenantId: ctx.tenantId }),
-      listCampaigns(tx, ctx.tenantId),
-    ])
-    // The ledger is counted inside the scope, because a count beside a row is the same
-    // transaction the row came from — a send that lands between the two would be a row
-    // and a count that disagree about one campaign.
-    const results = await Promise.all(
-      campaigns.map((campaign) => campaignResults(tx, ctx.tenantId, campaign.id)),
-    )
-    return { groups, campaigns, results } as const
+  const groups = await runInTenantScope(ctx, prisma(), (tx) =>
+    ensureBuiltInGroups({ tx, tenantId: ctx.tenantId }),
+  )
+  const { campaigns, results } = await runInTenantReadScope(ctx, prisma(), async (tx) => {
+    const campaigns = await listCampaigns(tx, ctx.tenantId)
+    const results = await campaignResultsForList(tx, ctx.tenantId, campaigns.map((campaign) => campaign.id))
+    return { campaigns, results } as const
+  })
+
+  const delivery = await runInTenantReadScope(ctx, prisma(), (tx) =>
+    campaignDeliveryOverview(tx, ctx.tenantId),
+  ).catch((error: unknown) => {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2028') {
+      console.warn('Campaign delivery overview transaction did not complete.')
+      return null
+    }
+    throw error
   })
 
   const byId = new Map(groups.map((group) => [group.id, group]))
@@ -325,6 +335,15 @@ export default async function AdminCampaignsPage({
         presetTypeFromUrl={presetType === '' ? null : presetType}
         closeHref={closeHref}
       />
+
+      {delivery === null ? (
+        <section className="rounded-lg border border-line bg-surface p-4">
+          <h2 className="font-bold text-ink">{CAMPAIGN_DELIVERY.title}</h2>
+          <p role="status" className="mt-1 text-sm text-ink-2">{CAMPAIGN_DELIVERY.unavailable}</p>
+        </section>
+      ) : (
+        <DeliveryOperations overview={delivery} />
+      )}
 
       <section className="flex flex-col rounded-lg border border-line bg-surface">
         <div className="flex flex-col gap-3 border-b border-line px-4 py-3 panel:flex-row panel:items-center panel:justify-between">

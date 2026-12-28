@@ -51,7 +51,6 @@ import { CampaignScheduleKind, CampaignStatus } from '@/core/constants'
 import { formatMoney, renderMessage } from '@/core/localization'
 import type { TransactionClient } from '@/core/db/scope'
 import {
-  campaignSendRecordedFor,
   recordCampaignSuppression,
   sendCampaignMessage,
 } from '@/modules/messages'
@@ -73,13 +72,16 @@ import { countCampaignAppointments } from './attribution'
 const DAY_MS = 24 * 60 * 60 * 1000
 
 /** The dispatch scans a bounded set; a tenant's due campaigns are not thousands. */
-const DISPATCH_BATCH = 50
+const DISPATCH_BATCH = 5
+const RECIPIENT_BATCH = 25
 
 /** One campaign's per-run counts, as the outcome the job reports. */
 interface RunCounts {
   readonly sent: number
   readonly queued: number
   readonly suppressed: number
+  readonly evaluated: number
+  readonly complete: boolean
 }
 
 /**
@@ -96,9 +98,11 @@ export async function dispatchDueCampaigns(args: {
     where: {
       tenantId: args.tenantId,
       status: CampaignStatus.Active,
+      approvedAt: { not: null },
+      approvedByUserId: { not: null },
       scheduledAt: { lte: args.now },
     },
-    orderBy: { scheduledAt: 'asc' },
+    orderBy: [{ updatedAt: 'asc' }, { scheduledAt: 'asc' }],
     take: DISPATCH_BATCH,
     select: { id: true },
   })
@@ -124,6 +128,36 @@ export async function dispatchDueCampaigns(args: {
   }
 
   return outcomes
+}
+
+async function closeCampaignPeriod(args: {
+  readonly tx: TransactionClient
+  readonly campaign: CampaignRow
+  readonly settings: SendSettings
+  readonly now: Date
+}) {
+  const { tx, campaign, now } = args
+  // The schedule is the idempotency lock: advance inside the sends' transaction, so the
+  // row the next tick scans is already ahead of the clock.
+  if (campaign.scheduleKind === CampaignScheduleKind.OneTime) {
+    await tx.campaign.update({
+      where: { id: campaign.id },
+      data: {
+        status: CampaignStatus.Finished,
+        audienceLockedAt: now,
+      },
+    })
+  } else {
+    const nextAt = advanceSchedule({
+      campaign,
+      utcOffsetMinutes: args.settings.utcOffsetMinutes,
+      now,
+    })
+    await tx.campaign.update({
+      where: { id: campaign.id },
+      data: { scheduledAt: nextAt },
+    })
+  }
 }
 
 /**
@@ -153,8 +187,18 @@ async function dispatchOne(args: {
     return skipped(campaign, 'NOT_APPROVED')
   }
 
+  // The conditional write serializes two job rows that might sweep the same campaign.
+  const lock = await tx.campaign.updateMany({
+    where: { tenantId, id: campaign.id, status: CampaignStatus.Active, scheduledAt: campaign.scheduledAt },
+    data: { scheduledAt: campaign.scheduledAt },
+  })
+  if (lock.count === 0) return skipped(campaign, 'NOT_ACTIVE')
+
   const group = await loadAudienceGroup(tx, tenantId, campaign.audienceGroupId)
-  if (!group.isActive) return skipped(campaign, 'GROUP_INACTIVE')
+  if (!group.isActive) {
+    await closeCampaignPeriod(args)
+    return skipped(campaign, 'GROUP_INACTIVE')
+  }
 
   const customerIds = await evaluateGroup({
     tx,
@@ -162,7 +206,10 @@ async function dispatchOne(args: {
     predicate: group.predicate,
     now,
   })
-  if (customerIds.length === 0) return skipped(campaign, 'AUDIENCE_EMPTY')
+  if (customerIds.length === 0) {
+    await closeCampaignPeriod(args)
+    return skipped(campaign, 'AUDIENCE_EMPTY')
+  }
 
   const counts = await sendToAudience({
     tx,
@@ -173,36 +220,19 @@ async function dispatchOne(args: {
     now,
   })
 
-  // The campaign's own counts, from the ledger the sends wrote.
-  const sends = await tx.messageSend.count({
-    where: { tenantId, campaignId: campaign.id },
-  })
-  await tx.campaign.update({
-    where: { id: campaign.id },
-    data: { sentCount: sends },
-  })
-
-  // The schedule is the idempotency lock: advance inside the sends' transaction, so the
-  // row the next tick scans is already ahead of the clock.
-  if (campaign.scheduleKind === CampaignScheduleKind.OneTime) {
-    await tx.campaign.update({
-      where: { id: campaign.id },
-      data: {
-        status: CampaignStatus.Finished,
-        audienceLockedAt: now,
-      },
-    })
-  } else {
-    const nextAt = advanceSchedule({
-      campaign,
-      utcOffsetMinutes: args.settings.utcOffsetMinutes,
-      now,
-    })
-    await tx.campaign.update({
-      where: { id: campaign.id },
-      data: { scheduledAt: nextAt },
-    })
+  if (!counts.complete) {
+    return {
+      campaignId: campaign.id,
+      campaignName: campaign.name,
+      evaluated: counts.evaluated,
+      sent: counts.sent,
+      queued: counts.queued,
+      suppressed: counts.suppressed,
+      skipped: null,
+    }
   }
+
+  await closeCampaignPeriod(args)
 
   // The attribution count, recomputed from the appointments the campaign's recipients booked.
   const appointments = await countCampaignAppointments(tx, tenantId, campaign.id)
@@ -214,8 +244,10 @@ async function dispatchOne(args: {
   return {
     campaignId: campaign.id,
     campaignName: campaign.name,
-    evaluated: customerIds.length,
-    ...counts,
+    evaluated: counts.evaluated,
+    sent: counts.sent,
+    queued: counts.queued,
+    suppressed: counts.suppressed,
     skipped: null,
   }
 }
@@ -239,7 +271,19 @@ async function sendToAudience(args: {
 }): Promise<RunCounts> {
   const { tx, tenantId, campaign, customerIds, now } = args
   const windowStart = new Date(now.getTime() - args.settings.duplicateWindowDays * DAY_MS)
-  const names = await loadCustomerNames(tx, tenantId, customerIds)
+  const existing = await tx.messageSend.findMany({
+    where: {
+      tenantId,
+      campaignId: campaign.id,
+      ...(campaign.scheduledAt ? { createdAt: { gte: campaign.scheduledAt } } : {}),
+    },
+    select: { customerId: true, status: true },
+  })
+  const recorded = new Set(existing.map((row) => row.customerId))
+  const remaining = customerIds.filter((id) => !recorded.has(id))
+  const batch = remaining.slice(0, RECIPIENT_BATCH)
+  const reserved = existing.filter((row) => row.status !== 'SUPPRESSED').length
+  const names = await loadCustomerNames(tx, tenantId, batch)
   const needsAmount = campaign.messageText.includes('{amount}')
 
   const render = (customerId: string): Promise<string> =>
@@ -249,25 +293,10 @@ async function sendToAudience(args: {
   let queued = 0
   let suppressed = 0
 
-  for (const customerId of customerIds) {
-    // The campaign's daily cap bounds the run itself.
-    if (campaign.dailyCap !== null && sent + queued >= campaign.dailyCap) break
-
-    // Already recorded for this campaign in this period — the ledger's own idempotency,
-    // scoped by the period the dispatch is running. `campaign.scheduledAt` is this
-    // period's start as this run read it (before the advance below), so a row the
-    // current period already wrote blocks a re-run, and a past period's row does not.
-    if (
-      await campaignSendRecordedFor({
-        tx,
-        tenantId,
-        customerId,
-        campaignId: campaign.id,
-        since: campaign.scheduledAt,
-      })
-    ) {
-      continue
-    }
+  let evaluated = 0
+  for (const customerId of batch) {
+    if (campaign.dailyCap !== null && reserved + sent + queued >= campaign.dailyCap) break
+    evaluated += 1
 
     // Consent is a hard filter: no consent, no send, and the attempt is recorded.
     const consented = await hasChannelConsent(tx, tenantId, customerId, campaign.channel)
@@ -331,10 +360,11 @@ async function sendToAudience(args: {
     })
     if (row.status === 'QUEUED') queued += 1
     else if (row.status === 'SUPPRESSED') suppressed += 1
-    else sent += 1
+    else if (row.status === 'SENT' || row.status === 'DELIVERED') sent += 1
   }
 
-  return { sent, queued, suppressed }
+  const capReached = campaign.dailyCap !== null && reserved + sent + queued >= campaign.dailyCap
+  return { sent, queued, suppressed, evaluated, complete: capReached || evaluated === remaining.length }
 }
 
 /**

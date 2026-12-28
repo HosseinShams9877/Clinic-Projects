@@ -59,7 +59,7 @@ const environmentSchema = z.object({
   // fall back to a weak value".
   NEXTAUTH_SECRET: z.string().min(32),
 
-  SMS_PROVIDER_KEY: nonEmpty.optional(),
+  SMS_PROVIDER_KEY: z.string().optional(),
   PAYMENT_PROVIDER_KEY: nonEmpty.optional(),
   LICENSE_KEY: z.string().optional(),
 

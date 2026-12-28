@@ -90,6 +90,7 @@ export {
   readDoctorShiftRanges,
   setDoctorShiftRanges,
   slotMinutesForDoctor,
+  slotMinutesByDoctor,
   DEFAULT_SLOT_MINUTES,
 } from './lib/shift-ranges'
 

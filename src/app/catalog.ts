@@ -814,7 +814,7 @@ export const CAMPAIGNS_PAGE = {
     submit: 'ارسال برای تأیید',
     submitted: 'کمپین برای تأیید ارسال شد.',
     approve: 'تأیید',
-    approved: 'کمپین تأیید شد.',
+    approved: 'کمپین تأیید شد و در برنامه ارسال قرار گرفت.',
     activate: 'فعال کردن',
     activated: 'کمپین فعال شد.',
     pause: 'توقف موقت',

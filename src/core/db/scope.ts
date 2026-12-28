@@ -59,7 +59,7 @@ import { isPostgresUrl } from '@/core/config/datasource'
 import { getEnv } from '@/core/config/env'
 import { asTenantId, type TenantId } from '@/core/types'
 
-import type { Prisma, PrismaClient } from '@prisma/client'
+import { Prisma, type PrismaClient } from '@prisma/client'
 
 /** The transaction client a scoped block receives. */
 export type TransactionClient = Prisma.TransactionClient
@@ -80,7 +80,13 @@ export interface TenantContext {
   readonly userId: string
 }
 
-const storage = new AsyncLocalStorage<TenantContext>()
+// A cached development Prisma extension and reloaded callers share one context.
+const devGlobal = globalThis as typeof globalThis & {
+  clinicTenantStorage?: AsyncLocalStorage<TenantContext>
+}
+const storage = process.env.NODE_ENV === 'development'
+  ? (devGlobal.clinicTenantStorage ??= new AsyncLocalStorage<TenantContext>())
+  : new AsyncLocalStorage<TenantContext>()
 
 /**
  * Runs a block as a tenant, and returns what the block returned.
@@ -103,6 +109,7 @@ export async function runInTenantScope<T>(
   context: TenantContext,
   client: PrismaClient,
   block: (tx: TransactionClient) => Promise<T>,
+  options?: { readonly maxWait?: number; readonly timeout?: number },
 ): Promise<T> {
   if (storage.getStore() !== undefined) {
     throw new TenantScopeError(
@@ -115,8 +122,25 @@ export async function runInTenantScope<T>(
     client.$transaction(async (tx) => {
       await setTenantConfig(tx)
       return block(tx)
-    }),
+    }, options),
   )
+}
+
+/** Runs repeatable reads and retries an expired transaction once in a fresh tenant scope. */
+export async function runInTenantReadScope<T>(
+  context: TenantContext,
+  client: PrismaClient,
+  read: (tx: TransactionClient) => Promise<T>,
+): Promise<T> {
+  const options = { maxWait: 5_000, timeout: 12_000 }
+  try {
+    return await runInTenantScope(context, client, read, options)
+  } catch (error) {
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2028') {
+      throw error
+    }
+    return runInTenantScope(context, client, read, options)
+  }
 }
 
 /**

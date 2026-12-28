@@ -56,7 +56,8 @@ on-premise install is a task a clinic's IT can complete (ADR-0006,
 | `DATABASE_URL_PRODUCTION` | yes | Used by the production migration path |
 | `MULTI_TENANT` | yes | `true` for SaaS, `false` for on-premise |
 | `NEXTAUTH_SECRET` | yes | 32+ random bytes; **unique per installation** |
-| `SMS_PROVIDER_KEY` | yes | Live key |
+| `SMS_PROVIDER_KEY` | optional | Kavenegar API key for the campaign worker |
+| `SMS_SENDER` | optional | Approved line for the campaign worker. See [campaign SMS](../campaign-sms-report.md) |
 | `PAYMENT_PROVIDER_KEY` | yes | Live key |
 | `CLINIC_LICENSE` | optional | Signed license for the deployment |
 | `CLINIC_LICENSE_PUBLIC_KEY` | for optional licensing | Issuer verification key. See [licensing](licensing.md) |

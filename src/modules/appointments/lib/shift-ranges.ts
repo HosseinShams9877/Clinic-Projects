@@ -150,6 +150,24 @@ export async function slotMinutesForDoctor(args: {
   return Math.min(...rows.map((row) => row.slotMinutes))
 }
 
+/** Returns the same per-doctor slot step for a whole day grid in one database query. */
+export async function slotMinutesByDoctor(args: {
+  readonly tx: TransactionClient
+  readonly tenantId: string
+  readonly doctorIds: readonly string[]
+  readonly weekday: number
+}): Promise<Readonly<Record<string, number>>> {
+  if (args.doctorIds.length === 0) return {}
+
+  const rows = await args.tx.doctorShiftRange.groupBy({
+    by: ['doctorId'],
+    where: { tenantId: args.tenantId, doctorId: { in: [...args.doctorIds] }, weekday: args.weekday },
+    _min: { slotMinutes: true },
+  })
+  const byDoctor = new Map(rows.map((row) => [row.doctorId, row._min.slotMinutes]))
+  return Object.fromEntries(args.doctorIds.map((id) => [id, byDoctor.get(id) ?? DEFAULT_SLOT_MINUTES]))
+}
+
 /** A `DomainError` carrying the working-hours key, built once for the three refusals. */
 function shiftRangeError(message: string, detail: Record<string, unknown>): never {
   throw new DomainError(message, {

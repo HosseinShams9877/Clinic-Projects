@@ -93,3 +93,7 @@ export {
   currentGateway,
   setMessageGateway,
 } from './lib/gateway'
+
+export { campaignSmsConfiguration, createCampaignSmsGateway } from './lib/campaign-sms-gateway'
+export type { CampaignSmsGateway } from './lib/campaign-sms-gateway'
+export { deliverCampaignSms } from './lib/campaign-sms-delivery'

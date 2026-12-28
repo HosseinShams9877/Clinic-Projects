@@ -82,6 +82,7 @@ export {
 export {
   campaignDetail,
   campaignResults,
+  campaignResultsForList,
   listCampaigns,
   previewCampaignAudience,
 } from './lib/queries'
@@ -100,3 +101,5 @@ export {
   campaignsDispatchJobHandler,
   ensureCampaignsDispatchJob,
 } from './lib/job'
+
+export { approveAndScheduleCampaign, campaignDeliveryOverview, retryCampaignDelivery } from './lib/delivery-operations'

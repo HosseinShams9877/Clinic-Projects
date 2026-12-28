@@ -48,6 +48,7 @@ import {
   addLocalMonths,
   asLocalTime,
   fromUtcInstant,
+  jalaliParts,
   toUtcInstant,
 } from '@/core/localization'
 import type { TenantContext } from '@/core/tenant'
@@ -235,7 +236,7 @@ export async function approveCampaign(args: {
   }
 
   const row = await args.tx.campaign.update({
-    where: { id: args.campaignId },
+    where: { id: args.campaignId, status: current.status },
     data: {
       status: CampaignStatus.Approved,
       approvedByUserId: args.ctx.userId,
@@ -335,7 +336,7 @@ async function transitionCampaign(
   }
 
   const row = await args.tx.campaign.update({
-    where: { id: args.campaignId },
+    where: { id: args.campaignId, status: current.status },
     data: { status: to },
     select: CAMPAIGN_SELECT,
   })
@@ -381,12 +382,18 @@ export function advanceSchedule(args: {
   const local = fromUtcInstant(instant, args.utcOffsetMinutes)
   const time = args.campaign.scheduledTime ?? local.localTime
 
-  const nextLocalDate =
-    args.campaign.scheduleKind === CampaignScheduleKind.DailyAt
-      ? addLocalDays(local.localDate, 1)
-      : addLocalMonths(local.localDate, 1)
+  const current = fromUtcInstant(args.now, args.utcOffsetMinutes).localDate
+  const at = (date: typeof current) => toUtcInstant(date, asLocalTime(time), args.utcOffsetMinutes)
+  if (args.campaign.scheduleKind === CampaignScheduleKind.DailyAt) {
+    return at(current) > args.now ? at(current) : at(addLocalDays(current, 1))
+  }
 
-  return toUtcInstant(nextLocalDate, asLocalTime(time), args.utcOffsetMinutes)
+  const start = jalaliParts(local.localDate)
+  const today = jalaliParts(current)
+  const elapsedMonths = (today.year - start.year) * 12 + today.month - start.month
+  const months = Math.max(1, elapsedMonths)
+  const next = at(addLocalMonths(local.localDate, months))
+  return next > args.now ? next : at(addLocalMonths(local.localDate, months + 1))
 }
 
 /**

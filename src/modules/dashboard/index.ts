@@ -12,6 +12,6 @@
 
 export type { ManagerHome } from './lib/manager-home'
 
-export { readManagerHome } from './lib/manager-home'
+export { readManagerHome, readNewCustomersThisMonth } from './lib/manager-home'
 
 export { DASHBOARD_FIELDS } from './catalog'

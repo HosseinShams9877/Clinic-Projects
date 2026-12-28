@@ -13,7 +13,7 @@
 
 import type { Metadata } from 'next'
 
-import { prisma, runInTenantScope } from '@/core/db'
+import { prisma, runInTenantReadScope } from '@/core/db'
 import { readIdentity } from '@/modules/settings'
 
 import { PANEL_NAMES } from '@/app/catalog'
@@ -28,7 +28,7 @@ export async function panelTitle(panel: Panel): Promise<Metadata> {
       panel === 'account'
         ? await resolveCustomerPanel()
         : await resolveStaffPanel(panel)
-    const identity = await runInTenantScope(session.permissions, prisma(), (tx) =>
+    const identity = await runInTenantReadScope(session.permissions, prisma(), (tx) =>
       readIdentity(tx, session.tenantId),
     )
     const clinic = identity.clinicName.trim() || identity.tenantName.trim() || panelName

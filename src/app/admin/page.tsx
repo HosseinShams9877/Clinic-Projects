@@ -14,8 +14,8 @@
 
 import type { Metadata } from 'next'
 
-import { prisma, runInTenantScope } from '@/core/db'
-import { formatNumber, fromUtcInstant } from '@/core/localization'
+import { prisma, runInTenantReadScope } from '@/core/db'
+import { formatNumber } from '@/core/localization'
 import { realClock } from '@/core/lib/clock'
 import { cx } from '@/core/lib'
 import { Icon } from '@/core/components/icons'
@@ -23,7 +23,6 @@ import type { IconName } from '@/core/components/icons'
 
 import { PANEL_HOMES, PANEL_SCOPE } from '@/app/catalog'
 import { requireStaffPanel } from '@/app/_shell/session'
-import { readReportOffset } from '@/modules/reports'
 import { DASHBOARD_FIELDS, readManagerHome } from '@/modules/dashboard'
 
 export const metadata: Metadata = { title: PANEL_HOMES.admin }
@@ -31,11 +30,10 @@ export const metadata: Metadata = { title: PANEL_HOMES.admin }
 export default async function AdminHomePage() {
   const session = await requireStaffPanel('admin')
 
-  const home = await runInTenantScope(session.permissions, prisma(), async (tx) => {
-    const offset = await readReportOffset(tx, session.tenantId)
-    const today = fromUtcInstant(realClock(), offset).localDate
-    return readManagerHome(tx, session.tenantId, today)
-  })
+  const now = realClock()
+  const home = await runInTenantReadScope(session.permissions, prisma(), (tx) =>
+    readManagerHome(tx, session.tenantId, now),
+  )
 
   return (
     <div className="flex flex-col gap-6">

@@ -9,7 +9,7 @@
  * which doctors a day holds.
  */
 
-import { fromUtcInstant, formatTime, jalaliWeekday, timeToMinutes, asLocalTime, type LocalDate } from '@/core/localization'
+import { jalaliWeekday, timeToMinutes, asLocalTime, type LocalDate } from '@/core/localization'
 import type { TenantContext } from '@/core/tenant'
 import type { TransactionClient } from '@/core/db/scope'
 
@@ -17,17 +17,13 @@ import {
   clinicDay,
   doctorsOnDay,
   doctorWindowsOnDay,
-  slotMinutesForDoctor,
+  slotMinutesByDoctor,
   unrecordedCartable,
   unrecordedOnDay,
   weekDays,
   type DoctorColumn,
   type DoctorDayWindow,
 } from '@/modules/appointments'
-import { todaysReminders } from '@/modules/notifications'
-
-import { RECEPTION_APPOINTMENTS } from '@/app/catalog'
-
 import type { CustomerOption, ServiceOption } from './booking-dialog'
 import { loadPopupOptions } from './options'
 
@@ -70,46 +66,6 @@ export interface ReminderCard {
   readonly actionLabel: string | null
 }
 
-function reminderMeta(kind: string | null): {
-  readonly badge: string
-  readonly tone: ReminderCard['badgeTone']
-  readonly href: string
-  readonly label: string
-} | null {
-  switch (kind) {
-    case 'NEXT_SESSION_REMINDER':
-      return {
-        badge: RECEPTION_APPOINTMENTS.reminder.cycle.badge,
-        tone: 'brand',
-        href: '/reception/cycles',
-        label: RECEPTION_APPOINTMENTS.reminder.cycle.action,
-      }
-    case 'BALANCE_REMINDER':
-      return {
-        badge: RECEPTION_APPOINTMENTS.reminder.balance.badge,
-        tone: 'warn',
-        href: '/reception/debts',
-        label: RECEPTION_APPOINTMENTS.reminder.balance.action,
-      }
-    case 'NO_SHOW_FOLLOW_UP':
-      return {
-        badge: RECEPTION_APPOINTMENTS.reminder.followUp.badge,
-        tone: 'info',
-        href: '/reception/leads',
-        label: RECEPTION_APPOINTMENTS.reminder.followUp.action,
-      }
-    case null:
-      return null
-    default:
-      return {
-        badge: RECEPTION_APPOINTMENTS.reminder.general.badge,
-        tone: 'neutral',
-        href: '/reception/customers',
-        label: RECEPTION_APPOINTMENTS.reminder.general.action,
-      }
-  }
-}
-
 export interface WeekDayData {
   readonly localDate: LocalDate
   readonly doctors: DayGridData['doctors']
@@ -120,7 +76,6 @@ export interface AppointmentsPageData {
   readonly day: DayGridData
   readonly week: readonly WeekDayData[]
   readonly cartable: DayGridData['rows']
-  readonly reminders: readonly ReminderCard[]
 }
 
 export async function loadDayGrid(args: {
@@ -150,30 +105,13 @@ export async function loadDayGrid(args: {
 
   const allRows = [...rows, ...unrecorded]
 
-  const [servicesByDoctorId, workingDaysByDoctorId, doctorsByServiceId, slotMinutesByDoctorId] =
-    await Promise.all([
-      loadServicesByDoctor({
-        tx: args.tx,
-        tenantId: args.ctx.tenantId,
-        doctorIds: doctors.map((d) => d.id),
-      }),
-      loadWorkingDaysByDoctor({
-        tx: args.tx,
-        tenantId: args.ctx.tenantId,
-        doctorIds: doctors.map((d) => d.id),
-      }),
-      loadDoctorsByService({
-        tx: args.tx,
-        tenantId: args.ctx.tenantId,
-        serviceIds: options.services.map((s) => s.id),
-      }),
-      loadSlotMinutesByDoctor({
-        tx: args.tx,
-        tenantId: args.ctx.tenantId,
-        weekday,
-        doctorIds: doctors.map((d) => d.id),
-      }),
-    ])
+  const doctorIds = doctors.map((doctor) => doctor.id)
+  const mapping = { tx: args.tx, tenantId: args.ctx.tenantId, doctorIds }
+  const [serviceMaps, workingDaysByDoctorId, slotMinutesByDoctorId] = await Promise.all([
+    loadServiceMaps({ ...mapping, serviceIds: options.services.map((service) => service.id) }),
+    loadWorkingDaysByDoctor(mapping),
+    slotMinutesByDoctor({ ...mapping, weekday }),
+  ])
 
   const freeSlotsByDoctorId = buildFreeSlots({
     windows,
@@ -188,9 +126,8 @@ export async function loadDayGrid(args: {
     services: options.services,
     customers: options.customers,
     slotMinutesByDoctorId,
-    servicesByDoctorId,
+    ...serviceMaps,
     workingDaysByDoctorId,
-    doctorsByServiceId,
     freeSlotsByDoctorId,
   }
 }
@@ -218,31 +155,14 @@ export async function loadAppointmentsPage(args: {
   readonly ctx: TenantContext
   readonly clinicId: string | null
   readonly localDate: LocalDate
-  readonly now: Date
-  readonly utcOffsetMinutes: number
+  readonly view: AppointmentsView
 }): Promise<AppointmentsPageData> {
-  const [day, week, cartable, reminderRows] = await Promise.all([
+  const [day, week, cartable] = await Promise.all([
     loadDayGrid(args),
-    loadWeek(args),
+    args.view === 'week' ? loadWeek(args) : Promise.resolve([]),
     unrecordedCartable({ tx: args.tx, tenantId: args.ctx.tenantId }),
-    todaysReminders(args.tx, args.ctx.tenantId, args.now),
   ])
-
-  const reminders: readonly ReminderCard[] = reminderRows.map((row) => {
-    const meta = reminderMeta(row.kind)
-    return {
-      id: row.id,
-      time: formatTime(fromUtcInstant(row.createdAt, args.utcOffsetMinutes).localTime),
-      text: row.renderedText,
-      customerName: row.customerName,
-      badge: meta?.badge ?? null,
-      badgeTone: meta?.tone ?? 'neutral',
-      actionHref: meta?.href ?? null,
-      actionLabel: meta?.label ?? null,
-    }
-  })
-
-  return { day, week, cartable, reminders }
+  return { day, week, cartable }
 }
 
 /* ── The free-slot map ─────────────────────────────────────────────────────── */
@@ -320,23 +240,43 @@ export function buildFreeSlots(args: {
 
 /* ── The filter maps ───────────────────────────────────────────────────────── */
 
-async function loadServicesByDoctor(args: {
+async function loadServiceMaps(args: {
   readonly tx: TransactionClient
   readonly tenantId: string
   readonly doctorIds: readonly string[]
-}): Promise<Readonly<Record<string, readonly string[]>>> {
-  if (args.doctorIds.length === 0) return {}
-  const rows = await args.tx.serviceDoctor.findMany({
-    where: { tenantId: args.tenantId, doctorId: { in: [...args.doctorIds] } },
-    select: { doctorId: true, serviceId: true },
-  })
-  const map: Record<string, string[]> = {}
-  for (const row of rows) {
-    const held = map[row.doctorId] ?? []
-    held.push(row.serviceId)
-    map[row.doctorId] = held
+  readonly serviceIds: readonly string[]
+}) {
+  const servicesByDoctorId: Record<string, string[]> = {}
+  const doctorsByServiceId: Record<string, DoctorColumn[]> = {}
+  if (args.doctorIds.length === 0 && args.serviceIds.length === 0) {
+    return { servicesByDoctorId, doctorsByServiceId }
   }
-  return map
+  const rows = await args.tx.serviceDoctor.findMany({
+    where: {
+      tenantId: args.tenantId,
+      OR: [
+        { doctorId: { in: [...args.doctorIds] } },
+        { serviceId: { in: [...args.serviceIds] } },
+      ],
+    },
+    select: {
+      doctorId: true,
+      serviceId: true,
+      doctor: { select: { firstName: true, lastName: true } },
+    },
+    orderBy: { doctor: { firstName: 'asc' } },
+  })
+  const doctors = new Set(args.doctorIds)
+  const services = new Set(args.serviceIds)
+  for (const { doctorId, serviceId, doctor } of rows) {
+    if (doctors.has(doctorId)) (servicesByDoctorId[doctorId] ??= []).push(serviceId)
+    if (services.has(serviceId)) {
+      const name = [doctor.firstName, doctor.lastName].filter(Boolean).join(' ')
+      const held = (doctorsByServiceId[serviceId] ??= [])
+      held.push({ id: doctorId, name })
+    }
+  }
+  return { servicesByDoctorId, doctorsByServiceId }
 }
 
 async function loadWorkingDaysByDoctor(args: {
@@ -357,55 +297,5 @@ async function loadWorkingDaysByDoctor(args: {
     map[row.doctorId] = held
   }
   for (const key of Object.keys(map)) map[key] = [...new Set(map[key])].sort((a, b) => a - b)
-  return map
-}
-
-async function loadDoctorsByService(args: {
-  readonly tx: TransactionClient
-  readonly tenantId: string
-  readonly serviceIds: readonly string[]
-}): Promise<Readonly<Record<string, readonly DoctorColumn[]>>> {
-  if (args.serviceIds.length === 0) return {}
-  const rows = await args.tx.serviceDoctor.findMany({
-    where: { tenantId: args.tenantId, serviceId: { in: [...args.serviceIds] } },
-    select: {
-      serviceId: true,
-      doctor: { select: { id: true, firstName: true, lastName: true } },
-    },
-    orderBy: { doctor: { firstName: 'asc' } },
-  })
-  const map: Record<string, DoctorColumn[]> = {}
-  for (const row of rows) {
-    const held = map[row.serviceId] ?? []
-    const name =
-      row.doctor.lastName === null || row.doctor.lastName === ''
-        ? row.doctor.firstName
-        : `${row.doctor.firstName} ${row.doctor.lastName}`
-    held.push({ id: row.doctor.id, name })
-    map[row.serviceId] = held
-  }
-  return map
-}
-
-async function loadSlotMinutesByDoctor(args: {
-  readonly tx: TransactionClient
-  readonly tenantId: string
-  readonly weekday: number
-  readonly doctorIds: readonly string[]
-}): Promise<Readonly<Record<string, number | null>>> {
-  if (args.doctorIds.length === 0) return {}
-  const pairs = await Promise.all(
-    args.doctorIds.map(async (doctorId) => [
-      doctorId,
-      await slotMinutesForDoctor({
-        tx: args.tx,
-        tenantId: args.tenantId,
-        doctorId,
-        weekday: args.weekday,
-      }),
-    ] as const),
-  )
-  const map: Record<string, number | null> = {}
-  for (const [doctorId, minutes] of pairs) map[doctorId] = minutes
   return map
 }

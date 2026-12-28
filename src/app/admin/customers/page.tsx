@@ -51,13 +51,12 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 
-import { prisma, runInTenantScope } from '@/core/db'
+import { prisma, runInTenantReadScope } from '@/core/db'
 import { realClock } from '@/core/lib/clock'
 import {
   asLocalDate,
   dateToLocalDate,
   formatDate,
-  fromUtcInstant,
   formatMoney,
   formatNumber,
   formatPhone,
@@ -68,8 +67,7 @@ import {
 import { AudienceGroupKey, AcquisitionSource, isMember } from '@/core/constants'
 import { ACQUISITION_SOURCE_LABELS } from '@/modules/customers'
 import { AUDIENCE_GROUP_LABELS, evaluateGroup } from '@/modules/audience-groups'
-import { readReportOffset } from '@/modules/reports'
-import { readManagerHome } from '@/modules/dashboard'
+import { readNewCustomersThisMonth } from '@/modules/dashboard'
 import type { CustomerListRow } from '@/modules/customers'
 import { cx } from '@/core/lib'
 
@@ -125,21 +123,21 @@ export default async function AdminCustomersPage({
   const query = asString(params[CUSTOMER_QUERY_PARAM])
   const group = groupFromParam(params[GROUP_PARAM])
 
-  const data = await runInTenantScope(session.permissions, prisma(), async (tx) => {
-    const today = fromUtcInstant(realClock(), await readReportOffset(tx, session.tenantId)).localDate
-    const [list, month, groupIds] = await Promise.all([
+  const data = await runInTenantReadScope(session.permissions, prisma(), async (tx) => {
+    const now = realClock()
+    const [list, newCustomers, groupIds] = await Promise.all([
       loadCustomersList({ tx, ctx: session.permissions, scope: 'all', query }),
-      readManagerHome(tx, session.tenantId, today),
+      readNewCustomersThisMonth(tx, session.tenantId, now),
       group === null
         ? Promise.resolve(null)
         : evaluateGroup({
             tx,
             tenantId: session.tenantId,
             predicate: { kind: 'BUILT_IN', key: group },
-            now: realClock(),
+            now,
           }),
     ])
-    return { list, month, groupIds } as const
+    return { list, newCustomers, groupIds } as const
   })
 
   const rows = applyGroupFilter(data.list.rows, data.groupIds, group)
@@ -160,7 +158,7 @@ export default async function AdminCustomersPage({
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-bold text-ink">{CUSTOMERS_PAGE.admin.title}</h1>
           <p className="text-sm text-ink-2">
-            {formatNumber(data.month.month.newCustomers)} {ADMIN_CUSTOMERS.subNewThisMonth}
+            {formatNumber(data.newCustomers)} {ADMIN_CUSTOMERS.subNewThisMonth}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

@@ -32,7 +32,7 @@
 
 import type { Metadata } from 'next'
 
-import { prisma, runInTenantScope, tenantContextOf } from '@/core/db'
+import { prisma, runInTenantReadScope, tenantContextOf } from '@/core/db'
 import {
   asLocalTime,
   formatDate,
@@ -70,7 +70,7 @@ export default async function DeskPage() {
   const now = realClock()
   const today = todayLocalDate(now)
 
-  return runInTenantScope(
+  return runInTenantReadScope(
     tenantContextOf({ tenantId: session.tenantId }),
     prisma(),
     async (tx) => {

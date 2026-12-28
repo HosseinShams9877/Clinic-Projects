@@ -126,7 +126,7 @@ export async function flushSendQueue(
   if (!isWithinSendWindow(now, settings)) return []
 
   const rows = await tx.messageSend.findMany({
-    where: { tenantId, status: 'QUEUED' },
+    where: { tenantId, status: 'QUEUED', campaignId: null },
     orderBy: { createdAt: 'asc' },
     take: DISPATCH_BATCH,
     select: { id: true, customerId: true, channel: true, renderedText: true },
@@ -134,6 +134,14 @@ export async function flushSendQueue(
 
   const delivered: string[] = []
   for (const row of rows) {
+    const channel = row.channel as Channel
+    if (!(await hasChannelConsent(tx, tenantId, row.customerId, channel))) {
+      await tx.messageSend.update({
+        where: { id: row.id },
+        data: { status: 'SUPPRESSED', suppressedReason: 'NO_CONSENT' },
+      })
+      continue
+    }
     const customer = await tx.customer.findUnique({
       where: { id: row.customerId },
       select: { mobile: true },
@@ -144,7 +152,7 @@ export async function flushSendQueue(
       tenantId,
       customerId: row.customerId,
       mobile: customer.mobile,
-      channel: row.channel as Channel,
+      channel,
       renderedText: row.renderedText,
     })
     await markDelivered(tx, row.id, result, now)

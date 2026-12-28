@@ -48,6 +48,9 @@
 import type { Clock } from '@/core/lib'
 import type { PrismaClient } from '@prisma/client'
 
+import { CampaignStatus, Channel } from '@/core/constants'
+import { CAMPAIGNS_DISPATCH_JOB_KIND, ensureCampaignsDispatchJob } from '@/modules/campaigns'
+import { deliverCampaignSms, type CampaignSmsGateway } from '@/modules/messages'
 import { getTenantContextForJob } from '@/core/db/context'
 import { runInTenantScope } from '@/core/db/scope'
 
@@ -96,6 +99,10 @@ export interface PollArgs {
   readonly workerId: string
   readonly multiTenant: boolean
   readonly logger: Logger
+  readonly campaignSms?: {
+    readonly gateway: CampaignSmsGateway
+    readonly cursors: Map<string, string>
+  }
 }
 
 /**
@@ -160,6 +167,19 @@ export async function pollOnce(args: PollArgs): Promise<PollSummary> {
           leaseSeconds: args.config.leaseSeconds,
           maxAttempts: args.config.maxAttempts ?? MAX_JOB_ATTEMPTS,
         })
+        if (args.campaignSms) {
+          const registered = await tx.jobQueue.findFirst({
+            where: { tenantId, kind: CAMPAIGNS_DISPATCH_JOB_KIND },
+            select: { id: true },
+          })
+          if (!registered) {
+            const active = await tx.campaign.findFirst({
+              where: { tenantId, status: CampaignStatus.Active, channel: Channel.Sms },
+              select: { id: true },
+            })
+            if (active) await ensureCampaignsDispatchJob({ tx, tenantId, now: args.now })
+          }
+        }
         return claimDueJobs({
           tx,
           now: args.now,
@@ -183,6 +203,19 @@ export async function pollOnce(args: PollArgs): Promise<PollSummary> {
           maxAttempts: args.config.maxAttempts ?? MAX_JOB_ATTEMPTS,
         })
         counters[COUNTER_FOR_OUTCOME[outcome]] += 1
+      }
+      if (args.campaignSms) {
+        const { gateway, cursors } = args.campaignSms
+        const cursor = await deliverCampaignSms({
+          tenantId,
+          gateway,
+          clock: args.clock,
+          cursor: cursors.get(tenantId),
+          scope: (work) => runInTenantScope(context, args.client, work),
+          report: (fields) => args.logger.warn('worker.campaign_sms', { tenantId, ...fields }),
+        })
+        if (cursor === undefined) cursors.delete(tenantId)
+        else cursors.set(tenantId, cursor)
       }
     } catch (error) {
       counters.errored += 1

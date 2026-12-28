@@ -36,7 +36,8 @@ import type { TransactionClient } from '@/core/db/scope'
 import type { MessageSendRow } from '../types'
 
 /** The statuses that mean a customer was reached, for the window and cap reads. */
-const DELIVERED_STATUSES = ['SENT', 'DELIVERED', 'QUEUED'] as const
+const DELIVERED_STATUSES = ['SENT', 'DELIVERED'] as const
+const RESERVED_STATUSES = [...DELIVERED_STATUSES, 'QUEUED', 'SUBMITTED', 'SENDING', 'UNKNOWN'] as const
 
 /** The columns the history read carries, and nothing more. */
 const SEND_SELECT = {
@@ -265,7 +266,7 @@ export async function sendsToday(
     where: {
       tenantId,
       customerId,
-      status: { in: [...DELIVERED_STATUSES] },
+      status: { in: [...RESERVED_STATUSES] },
       createdAt: { gte: startOfDay, lte: now },
     },
   })

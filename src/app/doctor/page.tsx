@@ -7,7 +7,7 @@
 
 import type { Metadata } from 'next'
 
-import { prisma, runInTenantScope } from '@/core/db'
+import { prisma, runInTenantReadScope } from '@/core/db'
 import { asLocalDate, formatNumber, isValidLocalDate, todayLocalDate, type LocalDate } from '@/core/localization'
 import { realClock } from '@/core/lib/clock'
 import { AppointmentStatus, CycleStatus, isMember } from '@/core/constants'
@@ -36,7 +36,7 @@ export default async function DoctorHomePage({ searchParams }: { readonly search
   const params = await searchParams
   const localDate = dateFromParam(params.day)
 
-  const data = await runInTenantScope(session.permissions, prisma(), async (tx) => {
+  const data = await runInTenantReadScope(session.permissions, prisma(), async (tx) => {
     const [rows, options, settings, cycles] = await Promise.all([
       doctorDay({
         tx,

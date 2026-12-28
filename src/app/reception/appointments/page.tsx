@@ -6,7 +6,7 @@
 
 import type { Metadata } from 'next'
 
-import { prisma, runInTenantScope } from '@/core/db'
+import { prisma, runInTenantReadScope, runInTenantScope } from '@/core/db'
 import {
   asLocalDate,
   asLocalTime,
@@ -63,24 +63,27 @@ export default async function ReceptionAppointmentsPage({
   const view = viewFromParam(params.view)
   const localDate = dateFromParam(params.day)
   const rest = carriedSearch(params)
+  const now = realClock()
 
-  const data = await runInTenantScope(session.permissions, prisma(), async (tx) => {
+  await runInTenantScope(session.permissions, prisma(), async (tx) => {
     const settings = await readBookingSettings(tx, session.tenantId)
     await runLifecycleSweep({
       tx,
       tenantId: session.tenantId,
-      now: realClock(),
+      now,
       utcOffsetMinutes: settings.utcOffsetMinutes,
     })
-    return loadAppointmentsPage({
+  }, { maxWait: 5_000, timeout: 12_000 })
+
+  const data = await runInTenantReadScope(session.permissions, prisma(), (tx) =>
+    loadAppointmentsPage({
       tx,
       ctx: session.permissions,
       clinicId: session.permissions.clinicId,
       localDate,
-      now: realClock(),
-      utcOffsetMinutes: settings.utcOffsetMinutes,
-    })
-  })
+      view,
+    }),
+  )
 
   const liveRows = data.day.rows.filter(
     (row) => !row.isSlotBlock && row.status !== 'CANCELLED' && row.status !== 'RESCHEDULED',

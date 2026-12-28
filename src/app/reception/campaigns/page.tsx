@@ -26,7 +26,7 @@
 
 import type { Metadata } from 'next'
 
-import { prisma, runInTenantScope } from '@/core/db'
+import { prisma, runInTenantReadScope, runInTenantScope } from '@/core/db'
 import { toPersianDigits } from '@/core/localization'
 import type { IconName } from '@/core/components/icons'
 import type { AudienceGroupKey, CampaignType } from '@/core/constants'
@@ -40,7 +40,7 @@ import {
   CAMPAIGN_TYPE_DESCRIPTIONS,
   CAMPAIGN_TYPE_LABELS,
   CHANNEL_LABELS,
-  campaignResults,
+  campaignResultsForList,
   listCampaigns,
 } from '@/modules/campaigns'
 import {
@@ -119,15 +119,13 @@ export default async function ReceptionCampaignsPage({
   const page = pageFromParam(params.page)
   const presetType = asString(params[TYPE_PARAM])
 
-  const { groups, campaigns, results } = await runInTenantScope(ctx, prisma(), async (tx) => {
-    const [groups, campaigns] = await Promise.all([
-      ensureBuiltInGroups({ tx, tenantId: ctx.tenantId }),
-      listCampaigns(tx, ctx.tenantId),
-    ])
-    const results = await Promise.all(
-      campaigns.map((campaign) => campaignResults(tx, ctx.tenantId, campaign.id)),
-    )
-    return { groups, campaigns, results } as const
+  const groups = await runInTenantScope(ctx, prisma(), (tx) =>
+    ensureBuiltInGroups({ tx, tenantId: ctx.tenantId }),
+  )
+  const { campaigns, results } = await runInTenantReadScope(ctx, prisma(), async (tx) => {
+    const campaigns = await listCampaigns(tx, ctx.tenantId)
+    const results = await campaignResultsForList(tx, ctx.tenantId, campaigns.map((campaign) => campaign.id))
+    return { campaigns, results } as const
   })
 
   const byId = new Map(groups.map((group) => [group.id, group]))

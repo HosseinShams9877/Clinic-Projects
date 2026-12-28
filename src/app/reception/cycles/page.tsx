@@ -18,7 +18,7 @@
 
 import type { Metadata } from 'next'
 
-import { prisma, runInTenantScope } from '@/core/db'
+import { prisma, runInTenantReadScope } from '@/core/db'
 import { realClock } from '@/core/lib/clock'
 import { fromUtcInstant, todayLocalDate } from '@/core/localization'
 
@@ -79,30 +79,32 @@ export default async function ReceptionCyclesPage({
   const active = filterFromParam(params.filter)
   const tab = tabFromParam(params.tab)
 
-  const { listRows, activeRows, offset, sessionsToday, autoSms, day } = await runInTenantScope(
+  const day = await runInTenantReadScope(session.permissions, prisma(), (tx) =>
+    loadDayGrid({
+      tx,
+      ctx: session.permissions,
+      clinicId: session.permissions.clinicId,
+      localDate: today,
+    }),
+  )
+  const sessionsToday = day.rows.filter(
+    (row) => row.status === 'COMPLETED' || row.status === 'ARRIVED',
+  ).length
+
+  const { listRows, activeRows, offset, autoSms } = await runInTenantReadScope(
     session.permissions,
     prisma(),
     async (tx) => {
-      const [list, active, offset, dayGrid, reminders] = await Promise.all([
+      const [list, active, offset, reminders] = await Promise.all([
         contactList({ tx, ctx: session.permissions, now }),
         receptionActiveCycles({ tx, ctx: session.permissions, now }),
         readUtcOffsetMinutes(tx, session.tenantId),
-        loadDayGrid({
-          tx,
-          ctx: session.permissions,
-          clinicId: session.permissions.clinicId,
-          localDate: today,
-        }),
         todaysReminders(tx, session.tenantId, now),
       ])
       return {
         listRows: list,
         activeRows: active,
         offset,
-        day: dayGrid,
-        sessionsToday: dayGrid.rows.filter(
-          (row) => row.status === 'COMPLETED' || row.status === 'ARRIVED',
-        ).length,
         autoSms: reminders.filter((row) => row.kind !== null).length,
       }
     },

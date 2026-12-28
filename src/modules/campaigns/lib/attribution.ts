@@ -96,4 +96,4 @@ export async function recountCampaignAppointments(
 }
 
 /** The statuses that are not a result: the booking was revoked or never honoured. */
-const EXCLUDED_STATUSES = ['CANCELLED', 'NO_SHOW'] as const
+export const EXCLUDED_STATUSES = ['CANCELLED', 'NO_SHOW'] as const

@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 
-import { prisma, runInTenantScope } from '@/core/db'
+import { prisma, runInTenantReadScope } from '@/core/db'
 import {
   asLocalDate,
   isValidLocalDate,
@@ -33,7 +33,7 @@ export default async function AdminAppointmentsPage({
   const params = await searchParams
   const localDate = dateFromParam(params.day)
 
-  const data = await runInTenantScope(session.permissions, prisma(), (tx) =>
+  const data = await runInTenantReadScope(session.permissions, prisma(), (tx) =>
     loadDayGrid({
       tx,
       ctx: session.permissions,

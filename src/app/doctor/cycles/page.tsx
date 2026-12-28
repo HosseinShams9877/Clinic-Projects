@@ -18,7 +18,7 @@
 
 import type { Metadata } from 'next'
 
-import { prisma, runInTenantScope } from '@/core/db'
+import { prisma, runInTenantReadScope } from '@/core/db'
 import { CycleStatus, isMember } from '@/core/constants'
 import { formatNumber, formatPercent } from '@/core/localization'
 import { Icon } from '@/core/components/icons'
@@ -46,7 +46,7 @@ export default async function DoctorCyclesPage({ searchParams }: { readonly sear
   const session = await requireStaffPanel('doctor')
   const page = pageFromParam((await searchParams).page)
 
-  const { rows, offset } = await runInTenantScope(session.permissions, prisma(), async (tx) => {
+  const { rows, offset } = await runInTenantReadScope(session.permissions, prisma(), async (tx) => {
     const [rows, offset] = await Promise.all([
       doctorCycles({ tx, ctx: session.permissions }),
       readUtcOffsetMinutes(tx, session.tenantId),

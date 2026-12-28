@@ -14,7 +14,7 @@
  * nothing is invented — every entry is a row one of these reads returned.
  */
 
-import { prisma, runInTenantScope } from '@/core/db'
+import { prisma, runInTenantReadScope, runInTenantScope } from '@/core/db'
 import { AppointmentStatus, Permission } from '@/core/constants'
 import { realClock } from '@/core/lib/clock'
 import { asLocalTime, formatTime, todayLocalDate } from '@/core/localization'
@@ -38,7 +38,7 @@ import {
 import type { Panel } from './navigation'
 
 /** The db scope a tenant-scoped read runs under, which both session kinds satisfy. */
-type ScopeContext = Parameters<typeof runInTenantScope>[0]
+type ScopeContext = Parameters<typeof runInTenantReadScope>[0]
 
 /** One notification, as the bell row and the page row both render it. */
 export interface NotificationEntry {
@@ -97,7 +97,7 @@ export async function loadStaffFeed(
   tenantId: string,
 ): Promise<NotificationFeed> {
   const principal: NotificationPrincipal = { tenantId, kind: 'staff', id: permissions.userId }
-  return runInTenantScope(permissions, prisma(), async (tx) => {
+  return runInTenantReadScope(permissions, prisma(), async (tx) => {
     const candidates =
       panel === 'reception'
         ? await receptionCandidates(tx, permissions, tenantId)
@@ -116,7 +116,7 @@ export async function loadCustomerFeed(
   customerId: string,
 ): Promise<NotificationFeed> {
   const principal: NotificationPrincipal = { tenantId, kind: 'customer', id: customerId }
-  return runInTenantScope(permissions, prisma(), async (tx) => {
+  return runInTenantReadScope(permissions, prisma(), async (tx) => {
     const candidates = await customerCandidates(tx, tenantId, customerId)
     const state = await loadNotificationState(tx, principal)
     return foldState(candidates, state)
@@ -137,7 +137,7 @@ function foldState(
 /* ── منشی ───────────────────────────────────────────────────────────────────── */
 
 async function receptionCandidates(
-  tx: Parameters<Parameters<typeof runInTenantScope>[2]>[0],
+  tx: Parameters<Parameters<typeof runInTenantReadScope>[2]>[0],
   ctx: TenantContext,
   tenantId: string,
 ): Promise<readonly Candidate[]> {
@@ -202,7 +202,7 @@ async function receptionCandidates(
 /* ── مدیر ───────────────────────────────────────────────────────────────────── */
 
 async function adminCandidates(
-  tx: Parameters<Parameters<typeof runInTenantScope>[2]>[0],
+  tx: Parameters<Parameters<typeof runInTenantReadScope>[2]>[0],
   ctx: TenantContext,
 ): Promise<readonly Candidate[]> {
   const out: Candidate[] = []
@@ -240,7 +240,7 @@ async function adminCandidates(
 /* ── پزشک ───────────────────────────────────────────────────────────────────── */
 
 async function doctorCandidates(
-  tx: Parameters<Parameters<typeof runInTenantScope>[2]>[0],
+  tx: Parameters<Parameters<typeof runInTenantReadScope>[2]>[0],
   ctx: TenantContext,
   tenantId: string,
 ): Promise<readonly Candidate[]> {
@@ -279,7 +279,7 @@ async function doctorCandidates(
 /* ── مشتری ──────────────────────────────────────────────────────────────────── */
 
 async function customerCandidates(
-  tx: Parameters<Parameters<typeof runInTenantScope>[2]>[0],
+  tx: Parameters<Parameters<typeof runInTenantReadScope>[2]>[0],
   tenantId: string,
   customerId: string,
 ): Promise<readonly Candidate[]> {

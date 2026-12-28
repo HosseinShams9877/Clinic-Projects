@@ -69,7 +69,8 @@ authoritative list of variables; the table below explains each.
 | `DATABASE_URL_PRODUCTION` | — | `postgresql://…` | PostgreSQL, with RLS |
 | `MULTI_TENANT` | `true` | `true` or `false` | Gates UI reachability only (ADR-0004) |
 | `NEXTAUTH_SECRET` | any 32+ char string | a generated secret | Signs the session |
-| `SMS_PROVIDER_KEY` | a sandbox key | the live key | The SMS gateway |
+| `SMS_PROVIDER_KEY` | optional | optional | Campaign worker API key |
+| `SMS_SENDER` | optional | optional | [Campaign SMS line and setup](../campaign-sms-report.md) |
 | `PAYMENT_PROVIDER_KEY` | a sandbox key | the live key | The payment gateway |
 | `CLINIC_LICENSE` | optional | optional | Signed deployment license |
 | `CLINIC_LICENSE_PUBLIC_KEY` | optional | optional | Issuer verification key when enabling [licensing](licensing.md) |

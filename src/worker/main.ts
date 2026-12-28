@@ -43,6 +43,7 @@ import { loadEnvConfig } from '@next/env'
 import { getEnv } from '@/core/config/env'
 import { createPrismaClient } from '@/core/db/client'
 import { realClock } from '@/core/lib'
+import { campaignSmsConfiguration, createCampaignSmsGateway } from '@/modules/messages'
 
 import {
   createLogger,
@@ -100,6 +101,14 @@ async function main(): Promise<void> {
     kinds: JOB_REGISTRY.kinds,
   })
 
+  const sms = campaignSmsConfiguration()
+  const campaignSms = sms.state === 'ready'
+    ? { gateway: createCampaignSmsGateway(sms), cursors: new Map<string, string>() }
+    : undefined
+  if (sms.state === 'invalid') {
+    logger.warn('worker.campaign_sms', { code: 'SMS_CONFIGURATION_INVALID' })
+  }
+
   const client = createPrismaClient(env.databaseUrl)
   const health = createWorkerHealth({ startedAt: realClock(), kinds: JOB_REGISTRY.kinds })
   const healthServer = await startHealthServer({
@@ -132,6 +141,7 @@ async function main(): Promise<void> {
         workerId: WORKER_ID,
         multiTenant: env.multiTenant,
         logger,
+        ...(campaignSms ? { campaignSms } : {}),
       })
       recordPoll(health, now, summary)
     } catch (error) {

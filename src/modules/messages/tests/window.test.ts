@@ -13,7 +13,7 @@
  * person, one day.
  */
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import {
   AppointmentStatus,
@@ -28,7 +28,7 @@ import type { TenantContext } from '@/core/tenant'
 import type { PrismaClient } from '@prisma/client'
 
 import { recordConsent } from '@/modules/customers'
-import { runAutomaticDispatch } from '@/modules/messages'
+import { consoleGateway, runAutomaticDispatch, setMessageGateway } from '@/modules/messages'
 
 import { createTestDatabase, deleteTestDatabase, type TestDatabase } from '@/core/db/tests/database'
 
@@ -56,7 +56,13 @@ afterAll(async () => {
   await deleteTestDatabase(database)
 })
 
+afterEach(() => setMessageGateway(consoleGateway))
+
 beforeEach(async () => {
+  setMessageGateway({
+    name: 'test',
+    async send() { return { status: 'SENT', providerMessageId: 'test-message', error: null } },
+  })
   await unscoped.$transaction([
     unscoped.messageSend.deleteMany(),
     unscoped.messageTemplate.deleteMany(),

@@ -6,7 +6,7 @@
  * scope sees the tenant, and no client in the tree can have one without the other.
  */
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { Prisma } from '@prisma/client'
 import type { PrismaClient } from '@prisma/client'
@@ -16,6 +16,7 @@ import { ROLES } from '@/core/constants'
 import {
   hasTenantScope,
   requireTenantContext,
+  runInTenantReadScope,
   runInTenantScope,
   tenantContextOf,
   TenantScopeError,
@@ -120,6 +121,34 @@ describe('runInTenantScope', () => {
     await expect(
       runInTenantScope(TENANT_A, client, (tx) => tx.clinic.findMany()),
     ).resolves.toHaveLength(1)
+  })
+})
+
+describe('panel reads', () => {
+  const expired = new Prisma.PrismaClientKnownRequestError('Transaction not found', {
+    code: 'P2028',
+    clientVersion: 'test',
+  })
+
+  it('reopens a lost read transaction with the original tenant scope', async () => {
+    const read = vi.fn<Parameters<typeof runInTenantReadScope>[2]>()
+      .mockRejectedValueOnce(expired)
+      .mockImplementationOnce((tx) => tx.clinic.findMany({ select: { id: true } }))
+
+    await expect(runInTenantReadScope(TENANT_B, client, read)).resolves.toEqual([{ id: 'clinic-b' }])
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(Object.is(read.mock.calls[0]?.[0], read.mock.calls[1]?.[0])).toBe(false)
+    expect(hasTenantScope()).toBe(false)
+  })
+
+  it('stops after one retry and does not retry a normal transaction', async () => {
+    const read = vi.fn().mockRejectedValue(expired)
+    await expect(runInTenantReadScope(TENANT_A, client, read)).rejects.toBe(expired)
+    expect(read).toHaveBeenCalledTimes(2)
+
+    const write = vi.fn().mockRejectedValue(expired)
+    await expect(runInTenantScope(TENANT_A, client, write)).rejects.toBe(expired)
+    expect(write).toHaveBeenCalledTimes(1)
   })
 })
 
