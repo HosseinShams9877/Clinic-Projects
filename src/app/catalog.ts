@@ -108,6 +108,7 @@ export const APPOINTMENTS_PAGE = {
     title: 'نوبت‌های امروز',
     /** The line under the title, naming what the grid's columns are. */
     lead: 'ستون هر پزشک و ساعت نوبت‌های او. برای ثبت نوبت جدید، «نوبت جدید» را باز کنید.',
+    statusRefreshFailed: 'وضعیت نوبت‌ها به‌روز نشد. برای تلاش دوباره، صفحه را تازه کنید.',
   },
   admin: {
     title: 'نوبت‌های کلینیک',

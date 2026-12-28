@@ -47,21 +47,22 @@
  * is not returned by either query.
  */
 
+import type { Prisma } from '@prisma/client'
+
 import { AppointmentStatus } from '@/core/constants'
 import type { TransactionClient } from '@/core/db/scope'
 import {
   asLocalTime,
-  isSameLocalDate,
+  minutesToTime,
   todayLocalDate,
   toUtcInstant,
-  type LocalDate,
-  type LocalTime,
 } from '@/core/localization'
 
 import { isSweepTransition } from './status'
 
 /** Two hours, in minutes — the specification's own threshold. */
 const RESULT_OVERDUE_MINUTES = 120
+const LAST_MINUTE_OF_DAY = 23 * 60 + 59
 
 /**
  * The two states the overdue pass is about.
@@ -85,18 +86,11 @@ export async function promoteToAwaitingArrival(
   tenantId: string,
   now: Date,
 ): Promise<readonly string[]> {
-  const today = todayLocalDate(now)
-  const rows = await tx.appointment.findMany({
-    where: {
-      tenantId,
-      isSlotBlock: false,
-      status: AppointmentStatus.Booked,
-      localDate: { lte: today },
-    },
-    select: { id: true },
-  })
-
-  return applyTransition(tx, rows, AppointmentStatus.AwaitingArrival)
+  return applyTransition(
+    tx,
+    { tenantId, isSlotBlock: false, status: AppointmentStatus.Booked, localDate: { lte: todayLocalDate(now) } },
+    AppointmentStatus.AwaitingArrival,
+  )
 }
 
 /**
@@ -118,77 +112,47 @@ export async function flagUnrecordedResults(
   utcOffsetMinutes: number,
 ): Promise<readonly string[]> {
   const today = todayLocalDate(now)
-  const rows = await tx.appointment.findMany({
-    where: {
+  const midnight = toUtcInstant(today, asLocalTime('00:00'), utcOffsetMinutes)
+  const cutoffMinute = Math.floor((now.getTime() - midnight.getTime()) / 60_000) - RESULT_OVERDUE_MINUTES
+  const overdue: Prisma.AppointmentWhereInput[] = [{ localDate: { lt: today } }]
+  if (cutoffMinute >= 0) {
+    // Stored HH:mm values sort by time. Clamp the cutoff to this date before formatting it.
+    const cutoffTime = minutesToTime(Math.min(cutoffMinute, LAST_MINUTE_OF_DAY))
+    overdue.push({ localDate: today, localTime: { lte: cutoffTime } })
+  }
+
+  return applyTransition(
+    tx,
+    {
       tenantId,
       isSlotBlock: false,
       status: { in: OVERDUE_SOURCE_STATUSES },
       resultRecordedAt: null,
+      OR: overdue,
     },
-    select: { id: true, localDate: true, localTime: true },
-  })
-
-  const overdue = rows.filter((row) =>
-    isSlotOverdue(row.localDate, row.localTime, today, now, utcOffsetMinutes),
+    AppointmentStatus.ResultNotRecorded,
   )
-  return applyTransition(tx, overdue, AppointmentStatus.ResultNotRecorded)
 }
 
 /**
- * Whether a slot is past the two-hour threshold.
- *
- * A slot on a later day is not overdue however the clock is set, and a slot on an
- * earlier day always is. Only the same-day case needs the instant, and it needs it to
- * one end of the comparison only — the slot's own instant, built from the stored
- * local date and time with the tenant's offset.
- */
-function isSlotOverdue(
-  localDate: string,
-  localTime: string,
-  today: LocalDate,
-  now: Date,
-  utcOffsetMinutes: number,
-): boolean {
-  const day = localDate as LocalDate
-  if (day > today) return false
-  if (!isSameLocalDate(day, today)) return true
-
-  const slot = toUtcInstant(day, timeOf(localTime), utcOffsetMinutes)
-  return now.getTime() - slot.getTime() >= RESULT_OVERDUE_MINUTES * 60_000
-}
-
-/** The stored `HH:mm` as a branded `LocalTime`. The column is a plain `String`. */
-function timeOf(value: string): LocalTime {
-  return asLocalTime(value)
-}
-
-/**
- * Applies one transition to the rows the query selected, one statement each.
- *
- * The guard is the query's own status predicate: each pass reads exactly the states
- * the transition is legal from, and a row that moved between the read and the write is
- * a row the next sweep picks up. One statement per row rather than a bulk
- * `updateMany` because the sweep reads a small set — one tenant's outstanding rows —
- * and per-row writes keep the accounting below exact.
+ * Updates eligible rows in a single statement. The source status is checked at write
+ * time, and only IDs of rows actually moved are returned to the caller.
  */
 async function applyTransition(
   tx: TransactionClient,
-  rows: ReadonlyArray<{ readonly id: string }>,
+  where: Prisma.AppointmentWhereInput,
   next: AppointmentStatus,
 ): Promise<readonly string[]> {
   if (!isSweepTransition(next)) {
-    // The state machine's own answer to "may the sweep do this". Unreachable for the
-    // two transitions above, and present so a third sweep transition added later has
-    // to be registered in `SWEEP_TRANSITIONS` before it can run at all.
     return []
   }
 
-  const moved: string[] = []
-  for (const row of rows) {
-    await tx.appointment.update({ where: { id: row.id }, data: { status: next } })
-    moved.push(row.id)
-  }
-  return moved
+  const moved = await tx.appointment.updateManyAndReturn({
+    where,
+    data: { status: next },
+    select: { id: true },
+  })
+  return moved.map(({ id }) => id)
 }
 
 /**

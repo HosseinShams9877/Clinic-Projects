@@ -29,6 +29,7 @@ import {
 } from '@/core/localization'
 import { asClinicId, asTenantId, asUserId, type TenantId } from '@/core/types'
 import type { PrismaClient } from '@prisma/client'
+import { runInTenantScope, tenantContextOf } from '@/core/db/scope'
 
 import {
   flagUnrecordedResults,
@@ -334,6 +335,36 @@ describe('flagUnrecordedResults', () => {
 })
 
 describe('runLifecycleSweep', () => {
+  it('uses two bulk writes for multiple rows and respects the exact overdue cutoff', async () => {
+    const dueIds = await Promise.all([
+      booking({ id: 'earlier' }),
+      booking({ id: 'exactly-two-hours', localTime: asLocalTime('15:30') }),
+    ])
+    const laterId = await booking({ id: 'one-minute-too-early', localTime: asLocalTime('15:31') })
+    const operations: string[] = []
+    const observedClient = database.client.$extends({
+      query: {
+        appointment: {
+          $allOperations({ operation, args, query }) {
+            operations.push(operation)
+            return query(args)
+          },
+        },
+      },
+    }) as unknown as PrismaClient
+
+    const outcome = await runInTenantScope(tenantContextOf({ tenantId: TENANT_ID }), observedClient, (tx) =>
+      runLifecycleSweep({ tx, tenantId: TENANT_ID, now: NOW, utcOffsetMinutes: UTC_OFFSET }),
+    )
+
+    expect(operations).toEqual(['updateManyAndReturn', 'updateManyAndReturn'])
+    expect([...outcome.promoted].sort()).toEqual([...dueIds, laterId].sort())
+    expect([...outcome.flagged].sort()).toEqual([...dueIds].sort())
+    expect(await unscoped.appointment.findUniqueOrThrow({ where: { id: laterId } })).toMatchObject({
+      status: AppointmentStatus.AwaitingArrival,
+    })
+  })
+
   it('promotes before it flags, so a promoted row can be flagged in the same pass', async () => {
     // The order is the state machine's: a `BOOKED` row behind today becomes
     // `AWAITING_ARRIVAL` first, and the overdue pass then considers it. A booking at

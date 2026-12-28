@@ -153,6 +153,17 @@ describe('a write inside a scope', () => {
     await expect(unscoped.clinic.count()).resolves.toBe(2)
   })
 
+  it('limits bulk updates that return rows to the active tenant', async () => {
+    await expect(
+      runInTenantScope(TENANT_B, client, (tx) =>
+        tx.clinic.updateManyAndReturn({ data: { name: 'نام تازه' }, select: { id: true } }),
+      ),
+    ).resolves.toEqual([{ id: 'clinic-b' }])
+    await expect(unscoped.clinic.findUniqueOrThrow({ where: { id: 'clinic-a' } })).resolves.toMatchObject({
+      name: 'کلینیک آ',
+    })
+  })
+
   it('cannot reach another tenant’s rows with a filtered delete', async () => {
     await runInTenantScope(TENANT_B, client, (tx) => tx.clinic.deleteMany())
     await expect(unscoped.clinic.count()).resolves.toBe(1)

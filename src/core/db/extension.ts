@@ -227,6 +227,11 @@ export const tenantExtension = {
         args.where = scopedFilter(args.where, tenantId())
         return query(args)
       },
+      updateManyAndReturn({ model, args, query }: QueryHookArgs) {
+        if (!isTenantScoped(model)) return query(args)
+        args.where = scopedFilter(args.where, tenantId())
+        return query(args)
+      },
       delete({ model, args, query }: QueryHookArgs) {
         if (!isTenantScoped(model)) return query(args)
         args.where = scopedUniqueFilter(args.where, tenantId())

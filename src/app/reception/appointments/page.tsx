@@ -5,6 +5,7 @@
  */
 
 import type { Metadata } from 'next'
+import { Prisma } from '@prisma/client'
 
 import { prisma, runInTenantReadScope, runInTenantScope } from '@/core/db'
 import {
@@ -65,7 +66,8 @@ export default async function ReceptionAppointmentsPage({
   const rest = carriedSearch(params)
   const now = realClock()
 
-  await runInTenantScope(session.permissions, prisma(), async (tx) => {
+  const client = prisma()
+  const statusesCurrent = await runInTenantScope(session.permissions, client, async (tx) => {
     const settings = await readBookingSettings(tx, session.tenantId)
     await runLifecycleSweep({
       tx,
@@ -73,9 +75,16 @@ export default async function ReceptionAppointmentsPage({
       now,
       utcOffsetMinutes: settings.utcOffsetMinutes,
     })
-  }, { maxWait: 5_000, timeout: 12_000 })
+    return true
+  }, { maxWait: 5_000, timeout: 12_000 }).catch((error: unknown) => {
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2028') {
+      throw error
+    }
+    console.warn('appointments.reception.lifecycle_failed', { code: error.code })
+    return false
+  })
 
-  const data = await runInTenantReadScope(session.permissions, prisma(), (tx) =>
+  const data = await runInTenantReadScope(session.permissions, client, (tx) =>
     loadAppointmentsPage({
       tx,
       ctx: session.permissions,
@@ -114,6 +123,11 @@ export default async function ReceptionAppointmentsPage({
 
   return (
     <div className="flex h-[calc(100vh-120px)] flex-col gap-3">
+      {!statusesCurrent && (
+        <p role="status" className="rounded-md bg-warn-bg px-4 py-3 text-sm text-warn">
+          {APPOINTMENTS_PAGE.reception.statusRefreshFailed}
+        </p>
+      )}
       {/* هدر صفحه (عنوان و دکمه‌ها) */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-col gap-0.5">
