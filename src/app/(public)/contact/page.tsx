@@ -17,6 +17,7 @@
 
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import { connection } from 'next/server'
 
 import { prisma, runInTenantScope, unscopedPrisma } from '@/core/db'
 import { formatPhone } from '@/core/localization'
@@ -31,15 +32,20 @@ import {
   publicServices,
   type PublicService,
 } from '@/modules/public-site'
+import { siteFormOpen } from '@/modules/customers'
 import { ConsultationForm } from '@/app/_public/consultation-form'
 
 export const metadata: Metadata = { title: PUBLIC_CONTACT.title }
 
 export default async function ContactPage() {
+  // The form is open or closed by a setting the manager can change at any moment, so
+  // the page is rendered for the request and not at build time.
+  await connection()
   const tenantId = await resolveTenantId()
-  const [services, clinic] = await Promise.all([
+  const [services, clinic, formOpen] = await Promise.all([
     tenantId === null ? [] : readServices(tenantId),
     tenantId === null ? null : readClinic(tenantId),
+    tenantId === null ? true : readFormOpen(tenantId),
   ])
   const copy = PUBLIC_CONTACT
 
@@ -49,16 +55,22 @@ export default async function ContactPage() {
         <div className="flex flex-col gap-6">
           <div className="flex flex-col gap-2">
             <h1 className="text-3xl font-bold text-ink">{copy.title}</h1>
-            <p className="text-sm leading-7 text-ink-2">{copy.lead}</p>
+            <p className="text-sm leading-7 text-ink-2">
+              {formOpen ? copy.lead : copy.closed.lead}
+            </p>
           </div>
-          <ConsultationForm
-            labels={copy.labels}
-            hints={copy.hints}
-            submit={copy.submit}
-            submitting={copy.submitting}
-            result={copy.result}
-            services={services.map((service) => ({ id: service.id, name: service.name }))}
-          />
+          {formOpen ? (
+            <ConsultationForm
+              labels={copy.labels}
+              hints={copy.hints}
+              submit={copy.submit}
+              submitting={copy.submitting}
+              result={copy.result}
+              services={services.map((service) => ({ id: service.id, name: service.name }))}
+            />
+          ) : (
+            <FormClosed phone={clinic?.phone ?? null} />
+          )}
         </div>
 
         <aside className="flex flex-col gap-6 rounded-[18px] border border-line bg-surface p-6">
@@ -114,9 +126,52 @@ function InfoRow({
   )
 }
 
+/**
+ * What stands in the form's place while the clinic takes no request through its site:
+ * the one thing the visitor can still do, which is call.
+ */
+function FormClosed({ phone }: { readonly phone: string | null }) {
+  const copy = PUBLIC_CONTACT.closed
+  return (
+    <div className="flex flex-col items-start gap-4 rounded-lg border border-line bg-surface p-6">
+      <span className="grid size-12 place-items-center rounded-md bg-brand-50 text-brand">
+        <Icon name="phone" size="action" />
+      </span>
+      <h2 className="text-lg font-bold text-ink">{copy.title}</h2>
+      <p className="text-sm leading-7 text-ink-2">
+        {phone === null ? copy.withoutPhone : copy.withPhone}
+      </p>
+      {phone === null ? null : (
+        <>
+          <p className="text-2xl font-bold text-ink" dir="ltr">
+            {formatPhone(phone)}
+          </p>
+          <a
+            href={`tel:${phone}`}
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-brand-btn px-5 py-3 text-sm font-semibold text-ink-inverse no-underline transition-colors hover:bg-brand"
+          >
+            <Icon name="phone" size="compact" />
+            {copy.call}
+          </a>
+        </>
+      )}
+    </div>
+  )
+}
+
+async function readFormOpen(tenantId: TenantId): Promise<boolean> {
+  return runInTenantScope(
+    { tenantId, clinicId: null, role: 'public', userId: 'public' },
+    prisma(),
+    (tx) => siteFormOpen(tx, tenantId),
+  )
+}
+
 async function readServices(tenantId: TenantId): Promise<readonly PublicService[]> {
-  return runInTenantScope({ tenantId, clinicId: null, role: 'public', userId: 'public' }, prisma(), (tx) =>
-    publicServices(tx, tenantId),
+  return runInTenantScope(
+    { tenantId, clinicId: null, role: 'public', userId: 'public' },
+    prisma(),
+    (tx) => publicServices(tx, tenantId),
   )
 }
 

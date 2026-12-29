@@ -33,10 +33,11 @@ import { AcquisitionSource, isMember, LeadStatus } from '@/core/constants'
 import type { TenantContext, TenantPrincipal } from '@/core/tenant'
 import type { TransactionClient } from '@/core/db/scope'
 import { isValidMobile, normalizeMobile } from '@/core/localization'
-import { NotFoundError, ValidationError, type AppErrorOptions } from '@/core/types'
-import { requirePermission } from '@/modules/roles-permissions'
+import { DomainError, NotFoundError, ValidationError, type AppErrorOptions } from '@/core/types'
+import { requirePermission, Toggle } from '@/modules/roles-permissions'
 
 import type { CustomersMessageKey } from '../catalog'
+import { siteFormOpen } from './site-form'
 
 /** The columns the cartable renders. */
 const LEAD_SELECT = {
@@ -186,6 +187,15 @@ export async function createPublicLead(args: {
   readonly lastName?: string
   readonly note?: string
 }): Promise<LeadRow> {
+  // Toggle 8: a clinic that does not take leads from its site takes none, whoever
+  // sends the request and whatever the page showed them.
+  if (!(await siteFormOpen(args.tx, args.ctx.tenantId))) {
+    throw new DomainError(
+      `Tenant ${args.ctx.tenantId} takes no lead from its site: the ` +
+        `${Toggle.AutoLeadFromSiteForm} toggle is off.`,
+      { messageKey: 'customer.siteFormClosed' satisfies CustomersMessageKey },
+    )
+  }
   return createLeadRow(args, AcquisitionSource.Website)
 }
 
@@ -354,7 +364,11 @@ async function loadLead(
   tx: TransactionClient,
   ctx: TenantContext,
   leadId: string,
-): Promise<{ readonly id: string; readonly lifecycle: string; readonly leadStatus: string | null }> {
+): Promise<{
+  readonly id: string
+  readonly lifecycle: string
+  readonly leadStatus: string | null
+}> {
   const row = await tx.customer.findFirst({
     where: { id: leadId, tenantId: ctx.tenantId },
     select: { id: true, lifecycle: true, leadStatus: true },

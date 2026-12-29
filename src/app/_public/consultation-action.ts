@@ -53,8 +53,7 @@ import { PUBLIC_FAILURES } from '@/modules/public-site'
 
 /** The form's answer: the lead it wrote, or the sentence to render. */
 export type ConsultationResult =
-  | { readonly ok: true; readonly leadId: string }
-  | { readonly ok: false; readonly message: string }
+  { readonly ok: true; readonly leadId: string } | { readonly ok: false; readonly message: string }
 
 /** A context the public site acts under: a tenant, and no permissions at all. */
 function publicContext(tenantId: string): TenantPrincipal {
@@ -131,6 +130,7 @@ function consultationFailureMessage(error: unknown): string {
   if (error instanceof ValidationError) return PUBLIC_FAILURES.incomplete
   if (error instanceof Error && 'messageKey' in error) {
     const key = (error as { readonly messageKey: string }).messageKey
+    if (key === 'customer.siteFormClosed') return PUBLIC_FAILURES.consultation.closed
     if (key === 'customer.mobileInvalid') return PUBLIC_FAILURES.mobileInvalid
     if (key === 'customer.duplicateMobile') return PUBLIC_FAILURES.consultation.duplicate
   }

@@ -36,6 +36,7 @@ export type CustomersMessageKey =
   | 'customer.duplicateMobile'
   | 'customer.notFound'
   | 'customer.mobileInvalid'
+  | 'customer.siteFormClosed'
 
 /**
  * The sentence for each key.
@@ -54,6 +55,8 @@ export const MESSAGES: Readonly<Record<CustomersMessageKey, string>> = {
   'customer.notFound': 'این مشتری پیدا نشد.',
 
   'customer.mobileInvalid': 'شماره موبایل درست نیست. شماره را با صفر و بدون فاصله وارد کنید.',
+  // The clinic switched «ساخت خودکار لید از فرم سایت» off: its site takes no request.
+  'customer.siteFormClosed': 'فرم مشاوره‌ی سایت بسته است. لطفاً با کلینیک تماس بگیرید.',
 }
 
 /* ── §2.1 The two lives of one person, as the cartable and the profile name them */

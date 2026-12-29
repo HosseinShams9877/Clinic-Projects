@@ -28,6 +28,8 @@ export {
 
 export { createOrFindCustomer } from './lib/dedupe'
 
+export { siteFormOpen } from './lib/site-form'
+
 export {
   createLead,
   createPublicLead,
