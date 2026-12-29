@@ -58,6 +58,25 @@ datasource db {
 // `tenantId` of its own; its RLS policy matches on `id`.
 // ─────────────────────────────────────────────────────────────────────────────
 
+// Versioned operational entities. Payloads use the portable text codec.
+model OperationRecord {
+  id String @id @default(cuid())
+  tenantId String
+  scope String
+  area String
+  kind String
+  ref String
+  payload String
+  actor String
+  revision Int @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, scope, area, kind, ref])
+  @@index([tenantId, scope, area, updatedAt])
+  @@map("operation_records")
+}
+
 model Tenant {
   // `slug` is the tenant's stable external name (UNIQUE, §6). `isActive` is how a
   // tenant is closed: the row stays, because every fact below it points here.

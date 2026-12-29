@@ -77,6 +77,7 @@ import {
   NewStaffDialog,
   StaffRowActions,
 } from '@/app/_staff/staff-forms'
+import { OperationPermissions } from '@/app/_operations/permissions'
 import { requireStaffPanel } from '@/app/_shell/session'
 import { ROLE_DEFAULTS } from '@/modules/roles-permissions'
 import { LEAVE_STATUS_LABELS, type StaffRow } from '@/modules/staff'
@@ -131,6 +132,7 @@ export default async function StaffPage({ searchParams }: { readonly searchParam
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-bold text-ink">{STAFF_PAGE.title}</h1>
+          <OperationPermissions session={session}/>
           <p className="text-sm text-ink-2">
             {`${toPersianDigits(data.staff.length)} ${ADMIN_STAFF.subUsers} · ${toPersianDigits(
               roleCount,

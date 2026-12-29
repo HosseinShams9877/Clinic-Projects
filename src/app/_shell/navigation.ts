@@ -2,6 +2,7 @@
  * The navigation model of the four panel shells.
  */
 
+import { menu,shortcuts } from '../_operations/catalog'
 import type { IconName } from '@/core/components/icons'
 import { Permission, type Role } from '@/core/constants'
 import type { TenantContext } from '@/core/tenant'
@@ -83,6 +84,7 @@ const PANEL_PAGES: Readonly<Record<Panel, readonly NavItem[]>> = {
       icon: 'services',
       permission: Permission.ManageServices,
     },
+    ...menu('admin'),
     {
       label: NAV_LABELS.staff,
       href: '/admin/staff',
@@ -104,6 +106,7 @@ const PANEL_PAGES: Readonly<Record<Panel, readonly NavItem[]>> = {
 
   doctor: [
     { label: PANEL_HOMES.doctor, href: '/doctor', icon: 'calendar' },
+    ...menu('doctor'),
     {
       label: NAV_LABELS.customers,
       href: '/doctor/customers',
@@ -149,6 +152,7 @@ const PANEL_PAGES: Readonly<Record<Panel, readonly NavItem[]>> = {
       href: '/reception/desk',
       icon: 'home',
     },
+    ...menu('reception'),
     {
       label: NAV_LABELS.appointments,
       href: '/reception/appointments',
@@ -209,6 +213,7 @@ const PANEL_PAGES: Readonly<Record<Panel, readonly NavItem[]>> = {
   account: [
     { label: PANEL_HOMES.account, href: '/account', icon: 'dashboard' },
     { label: NAV_LABELS.accountAppointments, href: '/account/appointments', icon: 'appointment' },
+    { label: shortcuts.account, href: '/account/calls', icon: 'notification' },
     { label: NAV_LABELS.accountCare, href: '/account/care', icon: 'treatment' },
     { label: NAV_LABELS.accountPayments, href: '/account/payments', icon: 'payment' },
     { label: NAV_LABELS.accountProfile, href: '/account/profile', icon: 'customer' },

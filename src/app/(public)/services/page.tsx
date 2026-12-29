@@ -1,3 +1,4 @@
+import {Published} from '@/app/_operations/published'
 /**
  * «خدمات» — `02-architecture.md` §9's `services.html`.
  *
@@ -26,6 +27,7 @@ export default async function ServicesPage() {
 
   return (
     <section className="px-[var(--content-pad)] py-16 panel:px-[var(--content-pad-sm)]">
+      <Published page="خدمات"/>
       <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-8">
         <div className="flex flex-col gap-2">
           <h1 className="text-3xl font-bold text-ink">{copy.title}</h1>

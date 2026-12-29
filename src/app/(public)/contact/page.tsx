@@ -1,3 +1,4 @@
+import {Published} from '@/app/_operations/published'
 /**
  * «تماس و مشاوره» — `02-architecture.md` §9's `contact.html`.
  *
@@ -44,6 +45,7 @@ export default async function ContactPage() {
 
   return (
     <section className="px-[var(--content-pad)] py-16 panel:px-[var(--content-pad-sm)]">
+      <Published page="تماس"/>
       <div className="mx-auto grid w-full max-w-[1100px] gap-10 panel:grid-cols-[1.2fr_1fr]">
         <div className="flex flex-col gap-6">
           <div className="flex flex-col gap-2">

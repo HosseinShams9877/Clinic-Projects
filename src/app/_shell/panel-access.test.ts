@@ -300,9 +300,9 @@ describe("resolveStaffPanel — the door reads the role, and not the permissions
 })
 
 describe("staffNavigation — the routes a person's permissions admit", () => {
-  it("offers a doctor the doctor's own three destinations and no accounting at all", async () => {
+  it("offers a doctor their own schedule, consumption, customers and cycles without accounting", async () => {
     const nav = staffNavigation('doctor', contextFor(Role.Doctor))
-    expect(hrefsOf(nav)).toEqual(['/doctor', '/doctor/customers', '/doctor/cycles'])
+    expect(hrefsOf(nav)).toEqual(['/doctor', '/doctor/operations/inventory','/doctor/customers', '/doctor/cycles'])
 
     // The accounting group is dropped whole, because every child gates on
     // `view_debts` and the doctor's column does not carry it — a group whose
@@ -327,6 +327,7 @@ describe("staffNavigation — the routes a person's permissions admit", () => {
     const nav = staffNavigation('doctor', ctx)
     expect(hrefsOf(nav)).toEqual([
       '/doctor',
+      '/doctor/operations/inventory',
       '/doctor/customers',
       '/doctor/cycles',
       '/doctor/debts',
@@ -357,6 +358,10 @@ describe("staffNavigation — the routes a person's permissions admit", () => {
     const nav = staffNavigation('reception', contextFor(Role.Secretary))
     expect(hrefsOf(nav)).toEqual([
       '/reception/desk',
+      '/reception/operations/attendance',
+      '/reception/operations/disruptions',
+      '/reception/operations/calls',
+      '/reception/operations/cms',
       '/reception/appointments',
       '/reception/debts',
       '/reception/installments',
@@ -380,6 +385,8 @@ describe("staffNavigation — the routes a person's permissions admit", () => {
       '/admin/installments',
       '/admin/financial-reports',
       '/admin/cycles',
+      '/admin/operations/disruptions',
+      '/admin/operations/calls',
       '/admin/reports',
     ])
   })
@@ -396,13 +403,19 @@ describe("staffNavigation — the routes a person's permissions admit", () => {
       '/admin/cycles',
       '/admin/campaigns',
       '/admin/services',
+      '/admin/operations/inventory',
+      '/admin/operations/suppliers',
+      '/admin/operations/attendance',
+      '/admin/operations/disruptions',
+      '/admin/operations/calls',
+      '/admin/operations/cms',
       '/admin/staff',
       '/admin/reports',
       '/admin/settings',
     ])
     // The navigation is pure: it builds a fresh array per call, so filtering for
     // one reader cannot leak into another.
-    expect(staffNavigation('doctor', contextFor(Role.Doctor))).toHaveLength(3)
+    expect(staffNavigation('doctor', contextFor(Role.Doctor))).toHaveLength(4)
   })
 })
 

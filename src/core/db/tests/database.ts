@@ -36,7 +36,7 @@
 
 import { randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, rmSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import type { PrismaClient } from '@prisma/client'
@@ -86,6 +86,8 @@ export async function createTestDatabase(): Promise<TestDatabase> {
   // percent-encoded absolute `file:` URLs with `SQLITE_CANTOPEN`.
   const url = `file:./.test-${randomUUID()}.db`
   mkdirSync(join(process.cwd(), 'prisma'), { recursive: true })
+  // Prisma's SQLite schema engine on Windows may fail before creating a missing file.
+  writeFileSync(join(process.cwd(), 'prisma', url.slice('file:'.length)), '', { flag: 'wx' })
 
   // `db push` has no `--url` flag in this Prisma version; the datasource reads
   // `DATABASE_URL`/`DIRECT_URL`, and process variables are not overridden by the

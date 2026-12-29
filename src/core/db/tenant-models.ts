@@ -34,6 +34,7 @@
 
 /** Every model whose table carries a `tenantId` column, as the schema declares it. */
 export const TENANT_SCOPED_MODELS = [
+  'OperationRecord',
   'TenantSettings',
   'Clinic',
   'User',

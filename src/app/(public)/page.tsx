@@ -31,24 +31,33 @@ import {
 
 export const metadata = { title: PUBLIC_HOME.hero.title }
 
+import {Block,published} from '@/app/_operations/published'
+import {shortcuts,copy,design} from '@/app/_operations/catalog'
 export default async function HomePage() {
   const tenantId = await resolveTenantId()
   const { services, doctors, gallery, clinic } = await readHome(tenantId)
   const hasGallery = gallery.length > 0
-
-  return (
-    <>
-      <Hero heroImageUrl={clinic?.heroImageUrl} />
-      <TrustBar />
-      <ServicesSection services={services} />
+  const blocks=await published()
+  const home=blocks.filter(d=>d.page===design.home)
+  const hero=home.find(d=>d.type===design.hero)
+  const layout=blocks.find(d=>d.heroOrder)
+  const team=(
       <div className="bg-bg px-[var(--content-pad)] py-12 panel:px-[var(--content-pad-sm)]">
         <div className={`mx-auto grid max-w-[1200px] gap-8 ${hasGallery ? 'panel:grid-cols-2' : ''}`}>
           {hasGallery && <BeforeAfterSection gallery={gallery} />}
           <DoctorsSection doctors={doctors} fullWidth={!hasGallery} />
         </div>
       </div>
-    </>
   )
+  const sections=[
+    {order:Number(layout?.heroOrder??0),node:hero?<Block d={hero}/>:<Hero heroImageUrl={clinic?.heroImageUrl}/>},
+    ...home.filter(d=>d!==hero).map(d=>({order:Number(d.position),node:<Block d={d}/> })),
+    {order:Number(layout?.trustOrder??100),node:layout?.trust!==design.hidden&&<TrustBar/>},
+    {order:Number(layout?.servicesOrder??200),node:layout?.listServices!==design.hidden&&<ServicesSection services={services}/>},
+    {order:Number(layout?.teamOrder??300),node:layout?.team!==design.hidden&&team}
+  ]
+  return <>{sections.sort((a,b)=>a.order-b.order).map((part,i)=><div key={i}>{part.node}</div>)}
+  {blocks.some(d=>d.page===copy.articles)&&<Link href="/articles" className="mx-auto block w-fit p-4 font-bold text-brand">{shortcuts.articles}</Link>}</>
 }
 
 /** §30 — the gradient banner, the two actions and the 16/11 media. */

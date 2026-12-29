@@ -52,6 +52,7 @@ import { CampaignStatus, Channel } from '@/core/constants'
 import { CAMPAIGNS_DISPATCH_JOB_KIND, ensureCampaignsDispatchJob } from '@/modules/campaigns'
 import { deliverCampaignSms, type CampaignSmsGateway } from '@/modules/messages'
 import { getTenantContextForJob } from '@/core/db/context'
+import { deliverOperations } from './operations'
 import { runInTenantScope } from '@/core/db/scope'
 
 import type { Logger } from './logger'
@@ -216,6 +217,7 @@ export async function pollOnce(args: PollArgs): Promise<PollSummary> {
         })
         if (cursor === undefined) cursors.delete(tenantId)
         else cursors.set(tenantId, cursor)
+        await deliverOperations(tenantId,args.now,gateway,work=>runInTenantScope(context,args.client,work,{timeout:12000,maxWait:5000}))
       }
     } catch (error) {
       counters.errored += 1

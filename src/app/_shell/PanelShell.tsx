@@ -48,6 +48,7 @@ import { PANEL_HOMES, PANEL_NAMES, PANEL_SCOPE } from '@/app/catalog'
 import { PanelChrome } from './PanelChrome'
 import { loadCustomerFeed, loadStaffFeed } from './notifications'
 import type { Panel } from './navigation'
+import {restricted} from '@/app/_operations/permissions'
 import { customerNavigation, staffNavigation } from './navigation'
 import {
   requireCustomerPanel,
@@ -115,8 +116,11 @@ export async function PanelShell({ panel, children }: PanelShellProps) {
  */
 async function StaffPanelShell({ panel, children }: PanelShellProps) {
   const session: PanelSession = await requireStaffPanel(panel)
-  const feed = await loadStaffFeed(panel, session.permissions, session.tenantId)
-  const clinicName = await loadClinicLabel(session.permissions, session.tenantId)
+  const [feed,clinicName,hidden] = await Promise.all([
+    loadStaffFeed(panel, session.permissions, session.tenantId),
+    loadClinicLabel(session.permissions, session.tenantId),
+    restricted(session),
+  ])
 
   return (
     <PanelChrome
@@ -128,7 +132,7 @@ async function StaffPanelShell({ panel, children }: PanelShellProps) {
       notifications={feed.entries}
       unreadCount={feed.unreadCount}
       notificationsHref={notificationsHrefFor(panel)}
-      nav={staffNavigation(panel, session.permissions)}
+      nav={staffNavigation(panel, session.permissions).filter(item=>!hidden.some(area=>item.href==='/'+panel+'/operations/'+area))}
     >
       {children}
     </PanelChrome>

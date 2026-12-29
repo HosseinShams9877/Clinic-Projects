@@ -23,6 +23,8 @@ import { DayGrid, DayNav } from '@/app/_appointments/day-grid'
 import { DayPicker } from '@/app/_appointments/day-picker' // <-- اضافه شد
 import { loadPopupOptions } from '@/app/_appointments/options'
 import { LeaveForm } from '@/app/doctor/_components/LeaveForm'
+import {shortcuts} from '@/app/_operations/catalog'
+import {restricted} from '@/app/_operations/permissions'
 import { requireStaffPanel } from '@/app/_shell/session'
 
 export const metadata: Metadata = { title: PANEL_HOMES.doctor }
@@ -64,6 +66,7 @@ export default async function DoctorHomePage({ searchParams }: { readonly search
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-bold text-ink">{PANEL_HOMES.doctor}</h1>
+          {!(await restricted(session)).includes('inventory')&&<a href="/doctor/operations/inventory" className="text-sm text-brand">{shortcuts.doctor}</a>}
           <p className="text-sm text-ink-2">{APPOINTMENTS_PAGE.doctor.lead}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

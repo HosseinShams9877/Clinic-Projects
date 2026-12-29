@@ -52,6 +52,7 @@ import { ADMIN_SERVICES } from '@/app/admin/catalog'
 import { Pagination, paginate, pageFromParam } from '@/app/_components/Pagination'
 import { loadServicesCatalogue } from '@/app/_services/page-data'
 import { NewServiceDialog, ServiceRowActions } from '@/app/_services/service-forms'
+import {shortcuts} from '@/app/_operations/catalog'
 import { requireStaffPanel } from '@/app/_shell/session'
 import { SERVICE_CATEGORY_LABELS, SERVICE_STATUS_LABELS } from '@/modules/services'
 
@@ -136,6 +137,7 @@ export default async function ServicesPage({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-bold text-ink">{SERVICES_PAGE.title}</h1>
+          <a href="/admin/operations/inventory" className="text-sm text-brand">{shortcuts.service}</a>
           <p className="text-sm text-ink-2">
             {`${toPersianDigits(data.rows.length)} ${ADMIN_SERVICES.subDefined} · ${toPersianDigits(
               activeCount,

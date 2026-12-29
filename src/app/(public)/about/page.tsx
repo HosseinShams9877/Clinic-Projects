@@ -1,3 +1,4 @@
+import {Published} from '@/app/_operations/published'
 /**
  * «درباره ما» — `02-architecture.md` §9's `about.html`.
  *
@@ -21,6 +22,7 @@ export default async function AboutPage() {
 
   return (
     <>
+      <Published page="درباره"/>
       <section className="px-[var(--content-pad)] py-16 panel:px-[var(--content-pad-sm)]">
         <div className="mx-auto flex w-full max-w-[900px] flex-col gap-6">
           <div className="flex flex-col gap-3">
