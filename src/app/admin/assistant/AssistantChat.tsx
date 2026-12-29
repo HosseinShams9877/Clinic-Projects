@@ -1,6 +1,8 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import Link from 'next/link'
+import { copy as desk } from '@/app/_desk-agent/catalog'
 import type { PerformanceReport } from '@/modules/doctor-ai'
 import { formatNumber, toPersianDigits } from '@/core/localization'
 import { analyzeDoctors } from './actions'
@@ -137,7 +139,10 @@ export function AssistantChat({ initial, failed }: { initial: PerformanceReport 
 
   return (
     <main className="mx-auto flex w-full min-w-0 max-w-6xl flex-col gap-5">
-      <h1 className="text-2xl font-bold">{copy.title}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold">{copy.title}</h1>
+        <Link prefetch={false} className={button} href="/admin/assistant/appointments">{desk.link}</Link>
+      </div>
       <section className="space-y-4 rounded-xl border border-line bg-surface p-4 sm:p-6">
         <p className="text-sm leading-7 text-ink-2">{copy.intro}</p>
         <div ref={log} role="log" className="flex max-h-56 flex-col gap-2 overflow-y-auto">

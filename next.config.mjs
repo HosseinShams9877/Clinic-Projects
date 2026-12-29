@@ -31,6 +31,14 @@ const nextConfig = {
           },
         ],
       },
+      // App Router navigation keeps the initial document's permissions policy.
+      ...['/admin/:path*', '/reception/:path*'].map(source => ({
+        source,
+        headers: [{
+          key: 'Permissions-Policy',
+          value: 'camera=(), microphone=(self), geolocation=(), payment=()',
+        }],
+      })),
     ]
   },
 }

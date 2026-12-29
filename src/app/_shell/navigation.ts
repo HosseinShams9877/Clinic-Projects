@@ -8,6 +8,7 @@ import type { TenantContext } from '@/core/tenant'
 
 import { NAV_LABELS, PANEL_HOMES } from '@/app/catalog'
 import { assistant } from '@/app/admin/catalog'
+import { copy as desk } from '@/app/_desk-agent/catalog'
 
 import { can } from '@/modules/roles-permissions'
 
@@ -151,6 +152,7 @@ const PANEL_PAGES: Readonly<Record<Panel, readonly NavItem[]>> = {
       href: '/reception/desk',
       icon: 'home',
     },
+    { label: desk.title, href: '/reception/assistant', icon: 'message', permission: Permission.ManageAppointments },
     {
       label: NAV_LABELS.appointments,
       href: '/reception/appointments',

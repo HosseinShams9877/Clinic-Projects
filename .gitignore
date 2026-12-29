@@ -190,6 +190,7 @@ temp/
 
 # ── Local scratch ────────────────────────────────────────────────────────────
 scratch/
+/public/tinyasr/
 notes.local.md
 
 !/public/uploads/.gitkeep
