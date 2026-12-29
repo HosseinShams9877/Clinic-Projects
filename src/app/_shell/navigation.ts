@@ -7,6 +7,7 @@ import { Permission, type Role } from '@/core/constants'
 import type { TenantContext } from '@/core/tenant'
 
 import { NAV_LABELS, PANEL_HOMES } from '@/app/catalog'
+import { assistant } from '@/app/admin/catalog'
 
 import { can } from '@/modules/roles-permissions'
 
@@ -28,6 +29,7 @@ export interface NavItem {
 const PANEL_PAGES: Readonly<Record<Panel, readonly NavItem[]>> = {
   admin: [
     { label: PANEL_HOMES.admin, href: '/admin', icon: 'dashboard' },
+    { label: assistant.title, href: '/admin/assistant', icon: 'message', permission: Permission.ViewDebts },
     {
       label: NAV_LABELS.appointments,
       href: '/admin/appointments',
@@ -42,7 +44,7 @@ const PANEL_PAGES: Readonly<Record<Panel, readonly NavItem[]>> = {
     },
     // 👈 منوی حسابداری ادمین
     {
-      label: 'حسابداری',
+      label: NAV_LABELS.accounting,
       icon: 'invoice',
       children: [
         {
@@ -118,7 +120,7 @@ const PANEL_PAGES: Readonly<Record<Panel, readonly NavItem[]>> = {
     },
     // 👈 منوی حسابداری دکتر (با هر ۳ زیرمنو)
     {
-      label: 'حسابداری',
+      label: NAV_LABELS.accounting,
       icon: 'invoice',
       children: [
         {
@@ -157,7 +159,7 @@ const PANEL_PAGES: Readonly<Record<Panel, readonly NavItem[]>> = {
     },
     // 👈 منوی حسابداری منشی (با هر ۳ زیرمنو، دقیقاً مثل ادمین)
     {
-      label: 'حسابداری',
+      label: NAV_LABELS.accounting,
       icon: 'invoice',
       children: [
         {

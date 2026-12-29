@@ -76,7 +76,7 @@ import { Icon } from '@/core/components/icons'
 import type { IconName } from '@/core/components/icons'
 import { cx } from '@/core/lib'
 
-import { ADMIN_REPORTS } from '@/app/admin/catalog'
+import { ADMIN_REPORTS, assistant } from '@/app/admin/catalog'
 import { requireStaffPanel } from '@/app/_shell/session'
 import {
   RANGE_LAST_MONTH,
@@ -182,6 +182,10 @@ export default async function ReportsPage({ searchParams }: { readonly searchPar
           <h1 className="text-2xl font-bold text-ink">{REPORT_FIELDS.title}</h1>
           <p className="text-sm text-ink-2">{rangeLabel(reports.range)}</p>
         </div>
+        <Link href="/admin/assistant?report=doctors" prefetch={false}
+          className="rounded-md bg-brand px-4 py-2 text-sm font-bold text-white">
+          {assistant.action}
+        </Link>
         <RangeSelect basePath={BASE_PATH} value={reports.preset} />
       </div>
 

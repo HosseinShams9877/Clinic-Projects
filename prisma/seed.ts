@@ -126,6 +126,7 @@
 import { loadEnvConfig } from '@next/env'
 
 import { unscopedPrisma } from '@/core/db'
+import { seedDoctorHistory } from './doctor-history'
 import { realClock } from '@/core/lib'
 import {
   AcquisitionSource,
@@ -791,6 +792,9 @@ async function seedGridDataset(
 
   const today = todayLocalDate(now)
   const horizon = addLocalDays(today, GRID_HORIZON_DAYS)
+  if (process.env.DOCTOR_AI_SEED === '1' && process.env.DATABASE_URL === 'file:./doctor-ai.db') {
+    await seedDoctorHistory(client, tenantId, clinicId, doctorIds, customers, services, now)
+  }
   const holidays = new Set(
     (
       await client.holiday.findMany({

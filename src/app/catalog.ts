@@ -38,6 +38,7 @@ export const PANEL_SCOPE = {
 } as const satisfies Record<string, string>
 
 export const NAV_LABELS = {
+  accounting: 'حسابداری',
   desk: 'میز کار امروز',
   appointments: `نوبت${ZWNJ}ها`,
   customers: 'مشتریان',

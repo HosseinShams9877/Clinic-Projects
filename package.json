@@ -55,6 +55,7 @@
     "react-hook-form": "7.89.0",
     "tailwindcss": "^4.3.3",
     "vazirmatn": "^33.0.3",
+    "write-excel-file": "^2.3.10",
     "zod": "4.6.5"
   },
   "devDependencies": {
