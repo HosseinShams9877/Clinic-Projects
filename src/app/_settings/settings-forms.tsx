@@ -20,6 +20,7 @@ import {
   saveCycleTabAction,
   saveIdentityAction,
   saveMessagesAction,
+  saveTogglesAction,
   uploadClinicAboutAction,
   uploadClinicHeroAction,
   type ActionResult,
@@ -462,7 +463,18 @@ export function WorkingHoursForm({
                 holidays.map((holiday) => (
                   <tr key={holiday.id} className="border-b border-line/60 text-ink">
                     <td className="px-3 py-2 tabular-nums">{holiday.localDate}</td>
-                    <td className="px-3 py-2">{holiday.title}</td>
+                    <td className="px-3 py-2">
+                      <span className="flex flex-wrap items-center gap-2">
+                        <span>{holiday.title}</span>
+                        {/* The row's own `isOfficial`, which the form below sets and the
+                            list used to drop: an official holiday is marked as one. */}
+                        {holiday.isOfficial ? (
+                          <span className="rounded-pill bg-brand-50 px-2 py-[2px] text-[11px] font-semibold text-brand-700">
+                            {labels.isOfficial}
+                          </span>
+                        ) : null}
+                      </span>
+                    </td>
                     <td className="px-3 py-2">
                       <RemoveButton
                         action={removeHolidayAction}
@@ -641,42 +653,63 @@ export function OptionsForm({
   >
   readonly labels: FieldLabels<typeof OPTIONS_FIELDS>
 }) {
+  // Controlled, so each box shows the value the row holds and keeps what the manager
+  // ticked. Submitted by hand and not through `<form action>`: a form action resets
+  // the form when it settles, which puts a controlled checkbox back to the value it
+  // first rendered with while the state still says otherwise.
+  const [values, setValues] = useState<Readonly<Record<string, boolean>>>(toggles)
+  // `null` until a submit answers, and again as soon as a box changes after one — so
+  // the confirmation never sits beside values it does not describe.
+  const [outcome, setOutcome] = useState<ActionResult | null>(null)
+  const [pending, startTransition] = useTransition()
+
   return (
-    <div className="flex flex-col gap-4">
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={(event) => {
+        event.preventDefault()
+        // Ticked boxes only, as a browser posts them; the action reads the other
+        // boxes as off from the closed list of eight.
+        const form = new FormData(event.currentTarget)
+        startTransition(async () => {
+          setOutcome(await saveTogglesAction({ ok: true, message: null }, form))
+        })
+      }}
+    >
       <div className="flex flex-col gap-3">
-        {(Object.keys(toggleLabels) as readonly Toggle[]).map((toggle) => {
-          const labelText = toggleLabels[toggle]?.label ?? ''
-          const toggleStr = String(toggle) // 👈 برای جلوگیری از ارور TypeScript
-
-          // 👈 اگر لیبل شامل کلمه "پزشک" یا "قیمت" بود، همیشه بدون تیک نشون بده
-          const forceUncheck = 
-            labelText.includes('پزشک') || 
-            labelText.includes('قیمت') || 
-            toggleStr === 'doctorCanBookOwn' || 
-            toggleStr === 'doctorCanBlockHours' || 
-            toggleStr === 'secretaryCanEditPrice'
-
-          const isChecked = forceUncheck ? false : (toggles[toggle] ?? false)
-
-          return (
-            <div
-              key={toggle}
-              className="flex items-start gap-3 rounded-md border border-line bg-surface-2 px-3 py-2 opacity-80"
-            >
-              <input
-                type="checkbox"
-                checked={isChecked}
-                disabled
-                className="mt-0.5 accent-ink cursor-not-allowed"
-              />
-              <span className="flex flex-col gap-0.5 text-sm">
-                <span className="font-medium text-ink">{toggleLabels[toggle].label}</span>
-                <span className="text-ink-3">{toggleLabels[toggle].description}</span>
-              </span>
-            </div>
-          )
-        })}
+        {(Object.keys(toggleLabels) as readonly Toggle[]).map((toggle) => (
+          <label
+            key={toggle}
+            className="flex cursor-pointer items-start gap-3 rounded-md border border-line bg-surface-2 px-3 py-2"
+          >
+            <input
+              type="checkbox"
+              name={toggle}
+              checked={values[toggle] ?? false}
+              onChange={(event) => {
+                const checked = event.target.checked
+                setValues((current) => ({ ...current, [toggle]: checked }))
+                setOutcome(null)
+              }}
+              className="mt-0.5 accent-ink"
+            />
+            <span className="flex flex-col gap-0.5 text-sm">
+              <span className="font-medium text-ink">{toggleLabels[toggle].label}</span>
+              <span className="text-ink-3">{toggleLabels[toggle].description}</span>
+            </span>
+          </label>
+        ))}
       </div>
-    </div>
+
+      {outcome === null ? null : <FormAnswer result={outcome} />}
+      {outcome?.ok === true && !pending ? (
+        <p role="status" className="text-sm font-medium text-ok">
+          {labels.saved}
+        </p>
+      ) : null}
+      <Button type="submit" variant="primary" className="self-start" loading={pending}>
+        {labels.save}
+      </Button>
+    </form>
   )
 }

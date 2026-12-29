@@ -138,6 +138,7 @@ export const APPOINTMENTS_PAGE = {
     newAppointment: 'نوبت جدید',
     blockHours: 'بستن یک ساعت',
     arrived: 'حاضر شد',
+    approve: 'تأیید جلسه',
     noShow: 'عدم حضور',
     cancel: 'لغو نوبت',
     reschedule: 'جابه‌جایی نوبت',

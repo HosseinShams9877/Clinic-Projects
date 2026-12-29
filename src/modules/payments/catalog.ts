@@ -16,11 +16,14 @@ export const MESSAGES: Readonly<Record<PaymentsMessageKey, string>> = {
   // A receipt of zero or less is not a receipt; the fix is a positive amount.
   'payment.amountNotPositive': 'مبلغ پرداختی باید بیشتر از صفر باشد.',
 
-  // Toggle 3 is off, so nobody on this clinic may discount; the manager turns it on.
-  'payment.discountRefused': 'ثبت تخفیف غیرفعال است. مدیر باید آن را در تنظیمات فعال کند.',
+  // Toggle 3 is off, so the secretary may not discount; the manager turns it on.
+  'payment.discountRefused':
+    'ثبت تخفیف توسط منشی غیرفعال است. مدیر باید آن را در تنظیمات فعال کند.',
 
-  // The discount passes the secretary's ceiling; the fix is the ceiling's own value.
-  'payment.discountAboveCap': 'این تخفیف بیشتر از سقف مجاز منشی است.',
+  // The discount passes the secretary's ceiling, or the clinic has set none; the fix
+  // is the ceiling's own value, on the «نوبتدهی» tab.
+  'payment.discountAboveCap':
+    'این تخفیف بیشتر از سقف مجاز منشی است. سقف تخفیف را مدیر در تنظیمات تعیین می‌کند.',
 
   // No refund policy is set, so a refund has no amount to use; the manager sets it.
   'payment.noRefundPolicy': 'سیاست بازگشت بیعانه تعیین نشده است. مدیر آن را در تنظیمات ثبت می‌کند.',

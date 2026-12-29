@@ -42,7 +42,11 @@ export async function loadNotificationState(
   principal: NotificationPrincipal,
 ): Promise<NotificationState> {
   const rows = await tx.notificationRead.findMany({
-    where: { tenantId: principal.tenantId, principalKind: principal.kind, principalId: principal.id },
+    where: {
+      tenantId: principal.tenantId,
+      principalKind: principal.kind,
+      principalId: principal.id,
+    },
     select: { notificationKey: true, readAt: true, hiddenAt: true },
   })
   const read = new Set<string>()

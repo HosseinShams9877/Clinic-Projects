@@ -42,6 +42,7 @@ import { DomainError, NotFoundError, ValidationError, type AppErrorOptions } fro
 import { requirePermission } from '@/modules/roles-permissions'
 
 import type { ServicesMessageKey } from '../catalog'
+import { secretaryMayEditPrice } from './settings'
 
 /** The columns the catalogue page renders. */
 const SERVICE_SELECT = {
@@ -101,6 +102,8 @@ export interface ServiceDetail extends ServiceRow {
  * @throws PermissionError — the caller holds no `manage_services`.
  * @throws ValidationError — the name is empty, or the price is negative.
  * @throws DomainError, as `service.nameTaken` — the name is taken in this tenant.
+ * @throws DomainError, as `service.priceLocked` — a secretary, with toggle 5 off: a new
+ *   service is a new price, and setting prices is what the toggle withholds.
  */
 export async function createService(args: {
   readonly tx: TransactionClient
@@ -115,14 +118,11 @@ export async function createService(args: {
   readonly showPriceOnSite?: boolean
 }): Promise<ServiceRow> {
   requireServices(args.ctx)
+  await assertMaySetPrice(args.tx, args.ctx)
 
   const name = args.name.trim()
   if (name === '') {
-    throw serviceValidationError(
-      `A service name must not be blank.`,
-      'service.nameRequired',
-      {},
-    )
+    throw serviceValidationError(`A service name must not be blank.`, 'service.nameRequired', {})
   }
 
   const created = await createWithUniqueGuard(args.tx, args.ctx.tenantId, () =>
@@ -158,6 +158,9 @@ export async function createService(args: {
  *   §6.3's 404-not-403 rule).
  * @throws ValidationError — the name is empty.
  * @throws DomainError, as `service.nameTaken` — the new name is taken in this tenant.
+ * @throws DomainError, as `service.priceLocked` — a secretary changing the price or the
+ *   deposit with toggle 5 off. An edit that leaves both as they are is not refused, so
+ *   the same form still renames a service or changes its duration.
  */
 export async function updateService(args: {
   readonly tx: TransactionClient
@@ -175,6 +178,11 @@ export async function updateService(args: {
   requireServices(args.ctx)
 
   const service = await loadService(args.tx, args.ctx, args.serviceId)
+  const changesPrice =
+    (args.price !== undefined && args.price !== service.price) ||
+    (args.depositAmount !== undefined && args.depositAmount !== service.depositAmount)
+  if (changesPrice) await assertMaySetPrice(args.tx, args.ctx)
+
   const name = args.name === undefined ? service.name : args.name.trim()
   if (name === '') {
     throw serviceValidationError(`A service name must not be blank.`, 'service.nameRequired', {})
@@ -341,6 +349,25 @@ function requireServices(ctx: TenantContext): void {
   requirePermission(ctx, 'manage_services')
 }
 
+/**
+ * Toggle 5 — whether the caller may set what a service costs.
+ *
+ * Binds the secretary and nobody else: the toggle is «منشی بتواند قیمت خدمت را تغییر
+ * دهد», so a manager sets prices whatever it says. It narrows `manage_services` and
+ * does not replace it — a secretary without that permission never reaches this line.
+ *
+ * @throws DomainError, as `service.priceLocked` — a secretary, with toggle 5 off.
+ */
+async function assertMaySetPrice(tx: TransactionClient, ctx: TenantContext): Promise<void> {
+  if (ctx.role !== Role.Secretary) return
+  if (await secretaryMayEditPrice(tx, ctx.tenantId)) return
+
+  throw new DomainError(
+    `Secretary ${ctx.userId} may not set a service price: the tenant's SECRETARY_EDIT_PRICE toggle is off.`,
+    { messageKey: 'service.priceLocked' satisfies ServicesMessageKey },
+  )
+}
+
 /** One row as the catalogue page's own shape. */
 function asServiceRow(row: ServiceSelectRow): ServiceRow {
   return {
@@ -398,10 +425,15 @@ async function loadService(
   tx: TransactionClient,
   ctx: TenantContext,
   serviceId: string,
-): Promise<{ readonly id: string; readonly name: string }> {
+): Promise<{
+  readonly id: string
+  readonly name: string
+  readonly price: bigint
+  readonly depositAmount: bigint
+}> {
   const row = await tx.service.findFirst({
     where: { id: serviceId, tenantId: ctx.tenantId },
-    select: { id: true, name: true },
+    select: { id: true, name: true, price: true, depositAmount: true },
   })
   if (row === null) {
     throw new NotFoundError(`Service ${serviceId} was not found in this tenant.`, {

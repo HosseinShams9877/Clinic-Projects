@@ -17,6 +17,7 @@
  */
 
 import type { Metadata } from 'next'
+import { connection } from 'next/server'
 
 import { unscopedPrisma } from '@/core/db'
 import { realClock } from '@/core/lib/clock'
@@ -26,6 +27,8 @@ import { asTenantId } from '@/core/types'
 import { PUBLIC_LAYOUT, type PublicNavLink } from '@/modules/public-site'
 import { PublicHeader } from '@/app/_public/header'
 import { PublicFooter } from '@/app/_public/footer'
+import { ChatBox } from '@/app/_chat-faq/ChatBox'
+import { aiEnabled } from '@/core/config'
 
 import PublicHomePage, { metadata as homeMetadata } from './(public)/page'
 
@@ -35,6 +38,9 @@ export const metadata: Metadata = homeMetadata
 const NAV_LINKS: readonly PublicNavLink[] = PUBLIC_LAYOUT.nav
 
 export default async function RootPage() {
+  // `AI_ENABLED` is read when the request arrives and not when the page is built, so
+  // switching it takes a restart and not a rebuild.
+  await connection()
   const tenantId = await resolveTenantId()
   const clinic = await clinicFacts(tenantId)
 
@@ -55,6 +61,7 @@ export default async function RootPage() {
         nav={NAV_LINKS}
         year={realClock().getFullYear()}
       />
+      {aiEnabled() ? <ChatBox /> : null}
     </div>
   )
 }

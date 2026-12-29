@@ -9,6 +9,7 @@ import type { TenantContext } from '@/core/tenant'
 import { NAV_LABELS, PANEL_HOMES } from '@/app/catalog'
 import { assistant } from '@/app/admin/catalog'
 import { copy as desk } from '@/app/_desk-agent/catalog'
+import { copy as chatbox } from '@/app/_chat-faq/catalog'
 
 import { can } from '@/modules/roles-permissions'
 
@@ -23,14 +24,24 @@ export interface NavItem {
   readonly href?: string
   readonly icon: IconName
   readonly permission?: Permission
+  /** Several permissions, any one of which opens the page. */
+  readonly anyOf?: readonly Permission[]
   readonly badge?: number
   readonly children?: readonly NavItem[]
+  /** An assistant's page: left out of the menu while `AI_ENABLED` is off. */
+  readonly ai?: true
 }
 
 const PANEL_PAGES: Readonly<Record<Panel, readonly NavItem[]>> = {
   admin: [
     { label: PANEL_HOMES.admin, href: '/admin', icon: 'dashboard' },
-    { label: assistant.title, href: '/admin/assistant', icon: 'message', permission: Permission.ViewDebts },
+    {
+      label: assistant.title,
+      href: '/admin/assistant',
+      ai: true,
+      icon: 'message',
+      permission: Permission.ViewDebts,
+    },
     {
       label: NAV_LABELS.appointments,
       href: '/admin/appointments',
@@ -66,7 +77,7 @@ const PANEL_PAGES: Readonly<Record<Panel, readonly NavItem[]>> = {
           icon: 'reports',
           permission: Permission.ViewDebts,
         },
-      ]
+      ],
     },
     {
       label: NAV_LABELS.cycles,
@@ -81,6 +92,12 @@ const PANEL_PAGES: Readonly<Record<Panel, readonly NavItem[]>> = {
       permission: Permission.ManageCampaigns,
     },
     {
+      label: NAV_LABELS.leads,
+      href: '/admin/leads',
+      icon: 'message',
+      permission: Permission.ManageLeads,
+    },
+    {
       label: NAV_LABELS.services,
       href: '/admin/services',
       icon: 'services',
@@ -91,6 +108,13 @@ const PANEL_PAGES: Readonly<Record<Panel, readonly NavItem[]>> = {
       href: '/admin/staff',
       icon: 'staff',
       permission: Permission.ManageUsers,
+    },
+    {
+      label: chatbox.title,
+      href: '/admin/chatbox',
+      ai: true,
+      icon: 'info',
+      permission: Permission.ManageLeads,
     },
     {
       label: NAV_LABELS.reports,
@@ -108,16 +132,22 @@ const PANEL_PAGES: Readonly<Record<Panel, readonly NavItem[]>> = {
   doctor: [
     { label: PANEL_HOMES.doctor, href: '/doctor', icon: 'calendar' },
     {
+      label: NAV_LABELS.appointments,
+      href: '/doctor/appointments',
+      icon: 'appointment',
+      anyOf: [Permission.ViewAllSchedules, Permission.ManageAppointments],
+    },
+    {
       label: NAV_LABELS.customers,
       href: '/doctor/customers',
       icon: 'customers',
-      permission: Permission.ViewOwnCustomerRecords,
+      anyOf: [Permission.ViewOwnCustomerRecords, Permission.ViewAllCustomers],
     },
     {
       label: NAV_LABELS.cycles,
       href: '/doctor/cycles',
       icon: 'treatment',
-      permission: Permission.ViewOwnCycles,
+      anyOf: [Permission.ViewOwnCycles, Permission.ActOnCycles],
     },
     // 👈 منوی حسابداری دکتر (با هر ۳ زیرمنو)
     {
@@ -141,8 +171,45 @@ const PANEL_PAGES: Readonly<Record<Panel, readonly NavItem[]>> = {
           href: '/doctor/financial-reports',
           icon: 'reports',
           permission: Permission.ViewDebts,
-        }
-      ]
+        },
+      ],
+    },
+    {
+      label: NAV_LABELS.campaigns,
+      href: '/doctor/campaigns',
+      icon: 'notification',
+      permission: Permission.ManageCampaigns,
+    },
+    {
+      label: NAV_LABELS.leads,
+      href: '/doctor/leads',
+      icon: 'message',
+      permission: Permission.ManageLeads,
+    },
+    {
+      label: NAV_LABELS.services,
+      href: '/doctor/services',
+      icon: 'services',
+      permission: Permission.ManageServices,
+    },
+    {
+      label: NAV_LABELS.staff,
+      href: '/doctor/staff',
+      icon: 'staff',
+      permission: Permission.ManageUsers,
+    },
+    {
+      label: NAV_LABELS.settings,
+      href: '/doctor/settings',
+      icon: 'settings',
+      permission: Permission.ManageClinicSettings,
+    },
+    {
+      label: chatbox.title,
+      href: '/doctor/chatbox',
+      ai: true,
+      icon: 'info',
+      permission: Permission.ManageLeads,
     },
   ],
 
@@ -152,12 +219,18 @@ const PANEL_PAGES: Readonly<Record<Panel, readonly NavItem[]>> = {
       href: '/reception/desk',
       icon: 'home',
     },
-    { label: desk.title, href: '/reception/assistant', icon: 'message', permission: Permission.ManageAppointments },
+    {
+      label: desk.title,
+      href: '/reception/assistant',
+      ai: true,
+      icon: 'message',
+      permission: Permission.ManageAppointments,
+    },
     {
       label: NAV_LABELS.appointments,
       href: '/reception/appointments',
       icon: 'appointment',
-      permission: Permission.ManageAppointments,
+      anyOf: [Permission.ViewAllSchedules, Permission.ManageAppointments],
     },
     // 👈 منوی حسابداری منشی (با هر ۳ زیرمنو، دقیقاً مثل ادمین)
     {
@@ -181,8 +254,8 @@ const PANEL_PAGES: Readonly<Record<Panel, readonly NavItem[]>> = {
           href: '/reception/financial-reports',
           icon: 'reports',
           permission: Permission.ViewDebts,
-        }
-      ]
+        },
+      ],
     },
     {
       label: NAV_LABELS.cycles,
@@ -195,6 +268,31 @@ const PANEL_PAGES: Readonly<Record<Panel, readonly NavItem[]>> = {
       href: '/reception/campaigns',
       icon: 'notification',
       permission: Permission.ManageCampaigns,
+    },
+    {
+      label: NAV_LABELS.services,
+      href: '/reception/services',
+      icon: 'services',
+      permission: Permission.ManageServices,
+    },
+    {
+      label: NAV_LABELS.staff,
+      href: '/reception/staff',
+      icon: 'staff',
+      permission: Permission.ManageUsers,
+    },
+    {
+      label: NAV_LABELS.settings,
+      href: '/reception/settings',
+      icon: 'settings',
+      permission: Permission.ManageClinicSettings,
+    },
+    {
+      label: chatbox.title,
+      href: '/reception/chatbox',
+      ai: true,
+      icon: 'info',
+      permission: Permission.ManageLeads,
     },
     {
       label: NAV_LABELS.leads,
@@ -225,17 +323,35 @@ export const ROLE_PANEL: Readonly<Record<Role, Panel>> = {
   SECRETARY: 'reception',
 }
 
-export function staffNavigation(panel: Panel, ctx: TenantContext): readonly NavItem[] {
+/**
+ * The menu a person sees in their panel.
+ *
+ * `options.ai` is the installation's `AI_ENABLED` switch, passed in by the shell so
+ * that this table stays a pure function of its arguments: `false` leaves out every
+ * assistant's page, whatever the person's permissions are.
+ */
+export function staffNavigation(
+  panel: Panel,
+  ctx: TenantContext,
+  options: { readonly ai?: boolean } = {},
+): readonly NavItem[] {
+  const shown = (item: NavItem) => (options.ai !== false || item.ai !== true) && allowed(item, ctx)
   return PANEL_PAGES[panel]
     .map((item) => {
       if (item.children) {
-        const allowedChildren = item.children.filter((child) => child.permission === undefined || can(ctx, child.permission))
+        const allowedChildren = item.children.filter(shown)
         if (allowedChildren.length === 0) return null
         return { ...item, children: allowedChildren }
       }
-      return item.permission === undefined || can(ctx, item.permission) ? item : null
+      return shown(item) ? item : null
     })
     .filter((item): item is NavItem => item !== null)
+}
+
+/** Whether a person may open the page an entry points at. */
+function allowed(item: NavItem, ctx: TenantContext): boolean {
+  if (item.anyOf !== undefined) return item.anyOf.some((permission) => can(ctx, permission))
+  return item.permission === undefined || can(ctx, item.permission)
 }
 
 export function customerNavigation(): readonly NavItem[] {

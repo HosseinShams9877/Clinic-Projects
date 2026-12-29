@@ -27,6 +27,7 @@ import {
 import { attributeAppointmentToCampaign } from '@/modules/campaigns'
 import { bookableServices, loadBookableService } from '@/modules/services'
 import { requirePermission } from '@/modules/roles-permissions'
+import { requireAi } from '../_shell/ai'
 import { resolveStaffPanel } from '../_shell/session'
 import { appointmentsFailureMessage } from '../_appointments/support'
 import { copy } from './catalog'
@@ -47,6 +48,7 @@ export type RequestSlot = {
 }
 
 async function authorize(panel: Desk) {
+  requireAi()
   if (panel !== 'admin' && panel !== 'reception') throw Error('Wrong panel')
   const { permissions: ctx } = await resolveStaffPanel(panel)
   requirePermission(ctx, Permission.ManageAppointments)

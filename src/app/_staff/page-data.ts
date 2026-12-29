@@ -14,6 +14,7 @@ import {
   type StaffRow,
 } from '@/modules/staff'
 import {
+  readBookingSettings,
   readDoctorWorkingHours,
   readDoctorShiftRanges,
   type DoctorHoursRow,
@@ -29,6 +30,11 @@ export interface StaffPageData {
   readonly doctorHours: Readonly<Record<string, readonly DoctorHoursRow[]>>
   /** Each doctor membership's custom shift ranges, keyed by the doctor's user id. */
   readonly doctorShiftRanges: Readonly<Record<string, readonly DoctorShiftRangeRow[]>>
+  /**
+   * The clinic's configured slot length («مدت هر نوبت»): the step a newly added shift
+   * range starts with, so the form proposes what the settings say and not a fixed 30.
+   */
+  readonly defaultSlotMinutes: number
   readonly audit: readonly (AuditRow & {
     readonly actorName: string | null
   })[]
@@ -45,10 +51,11 @@ export async function loadStaffPage(args: {
   readonly tx: TransactionClient
   readonly ctx: TenantContext
 }): Promise<StaffPageData> {
-  const [staff, audit, leaveRequests] = await Promise.all([
+  const [staff, audit, leaveRequests, bookingSettings] = await Promise.all([
     listStaff({ tx: args.tx, ctx: args.ctx }),
     recentAudit({ tx: args.tx, ctx: args.ctx, take: AUDIT_TAKE }),
     listLeaveRequests({ tx: args.tx, ctx: args.ctx }),
+    readBookingSettings(args.tx, args.ctx.tenantId),
   ])
 
   const doctorRows = staff.filter((row) => isMember(Role, row.role) && row.role === Role.Doctor)
@@ -80,6 +87,7 @@ export async function loadStaffPage(args: {
     staff,
     doctorHours,
     doctorShiftRanges,
+    defaultSlotMinutes: bookingSettings.slotDurationMinutes,
     audit: audit.map((row) => ({ ...row, actorName: nameOf(names, row.actorUserId) })),
     leaveRequests: leaveRequests.map((row) => ({
       ...row,

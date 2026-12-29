@@ -41,11 +41,7 @@
 import { revalidatePath } from 'next/cache'
 
 import { prisma, runInTenantScope } from '@/core/db'
-import {
-  asLocalDate,
-  fromClockParts,
-  toUtcInstant,
-} from '@/core/localization'
+import { asLocalDate, fromClockParts, toUtcInstant } from '@/core/localization'
 import type { TenantContext } from '@/core/tenant'
 import {
   createLead,
@@ -57,7 +53,10 @@ import {
   updateCustomerProfile,
 } from '@/modules/customers'
 import type { ConsentFlags } from '@/modules/customers'
+import { Permission } from '@/core/constants'
+import { requirePermission } from '@/modules/roles-permissions'
 import type { Panel } from '@/app/_shell/navigation'
+import { revalidatePanels } from '@/app/_shell/panel-paths'
 import { resolveStaffPanel } from '@/app/_shell/session'
 import { realClock } from '@/core/lib/clock'
 
@@ -111,8 +110,13 @@ async function inTenantScope<T>(
 ): Promise<T | { readonly ok: false; readonly message: string }> {
   const session = await resolveStaffPanel(panel)
   return runInTenantScope(session.permissions, prisma(), (tx) =>
-    block({ tx, ctx: session.permissions, tenantId: session.tenantId, userId: session.permissions.userId }),
-  ).catch((error: unknown) => ({ ok: false, message: moduleFailureMessage(error) } as const))
+    block({
+      tx,
+      ctx: session.permissions,
+      tenantId: session.tenantId,
+      userId: session.permissions.userId,
+    }),
+  ).catch((error: unknown) => ({ ok: false, message: moduleFailureMessage(error) }) as const)
 }
 
 /**
@@ -134,10 +138,7 @@ const SUCCESS = { succeeded: true } as const
  * looking at — the profile is reached from any of the three lists.
  */
 function revalidateCustomers(customerId?: string): void {
-  revalidatePath('/reception/customers')
-  revalidatePath('/reception/leads')
-  revalidatePath('/admin/customers')
-  revalidatePath('/doctor/customers')
+  revalidatePanels('customers', 'leads')
   if (customerId !== undefined) revalidatePath(`/admin/customer/${customerId}`)
 }
 
@@ -154,6 +155,9 @@ export async function addCustomerAction(
   input: AddCustomerInput,
 ): Promise<ActionResult> {
   const result = await inTenantScope(panel, async ({ tx, ctx }) => {
+    // The dialog is on the customers page, which `view_all_customers` opens; the
+    // booking flows make their customers through the module and do not come here.
+    requirePermission(ctx, Permission.ViewAllCustomers)
     await createOrFindCustomer({
       tx,
       ctx,

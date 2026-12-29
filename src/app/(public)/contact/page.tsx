@@ -27,6 +27,7 @@ import { Icon } from '@/core/components/icons'
 import {
   PUBLIC_CONTACT,
   PUBLIC_LAYOUT,
+  publicHoursText,
   publicServices,
   type PublicService,
 } from '@/modules/public-site'
@@ -69,7 +70,7 @@ export default async function ContactPage() {
             {clinic?.address === null || clinic?.address === undefined ? null : (
               <InfoRow icon="location" title={copy.addressTitle} value={clinic.address} />
             )}
-            <InfoRow icon="clock" title={copy.hoursTitle} value={copy.hours} />
+            <InfoRow icon="clock" title={copy.hoursTitle} value={clinic?.hours ?? copy.hours} />
           </div>
           <Link
             href={PUBLIC_LAYOUT.bookingCta.href}
@@ -119,13 +120,29 @@ async function readServices(tenantId: TenantId): Promise<readonly PublicService[
   )
 }
 
+/**
+ * The clinic's own contact facts — the oldest active clinic, as the layout picks it,
+ * so the page and the header above it name the same one. `hours` is that clinic's
+ * «ساعات کاری» shifts as one line, and the catalog's sentence when it has none.
+ */
 async function readClinic(tenantId: TenantId): Promise<{
   readonly phone: string | null
   readonly address: string | null
+  readonly hours: string
 } | null> {
   const row = await unscopedPrisma().clinic.findFirst({
     where: { tenantId, isActive: true },
-    select: { phone: true, address: true },
+    orderBy: { createdAt: 'asc' },
+    select: {
+      phone: true,
+      address: true,
+      shifts: { select: { weekday: true, startTime: true, endTime: true } },
+    },
   })
-  return row
+  if (row === null) return null
+  return {
+    phone: row.phone,
+    address: row.address,
+    hours: publicHoursText(row.shifts, PUBLIC_CONTACT.hours),
+  }
 }

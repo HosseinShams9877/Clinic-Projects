@@ -18,6 +18,7 @@ import {
   readUtcOffsetMinutes,
 } from '@/modules/cycles'
 import type { Panel } from '@/app/_shell/navigation'
+import { revalidatePanels } from '@/app/_shell/panel-paths'
 import { resolveStaffPanel } from '@/app/_shell/session'
 
 import { moduleFailureMessage } from '../_shared/module-failure'
@@ -56,15 +57,13 @@ async function inTenantScope<T>(
       tenantId: session.tenantId,
       userId: session.permissions.userId,
     }),
-  ).catch((error: unknown) => ({ ok: false, message: moduleFailureMessage(error) } as const))
+  ).catch((error: unknown) => ({ ok: false, message: moduleFailureMessage(error) }) as const)
 }
 
 const SUCCESS = { succeeded: true } as const
 
 function revalidateCycles(): void {
-  revalidatePath('/reception/cycles')
-  revalidatePath('/admin/cycles')
-  revalidatePath('/doctor/cycles')
+  revalidatePanels('cycles')
   revalidatePath('/admin/customer')
   revalidatePath('/reception/customers')
 }
@@ -82,7 +81,9 @@ export async function recordContactResultAction(
       nextContactAt: await asNextContactAt(tx, tenantId, input.nextContactAt),
       now: realClock(),
       // 👈 پاس دادن پارامترهای جدید به سرویس
-      promiseDate: input.promiseDate ? await asNextContactAt(tx, tenantId, input.promiseDate) : null,
+      promiseDate: input.promiseDate
+        ? await asNextContactAt(tx, tenantId, input.promiseDate)
+        : null,
       note: input.note || null,
       result: input.result || null,
       contactMethod: input.contactMethod || null,

@@ -41,6 +41,8 @@ export interface BookArgs {
   readonly depositAmount: bigint
   readonly source: AppointmentSource | string
   readonly cycleId?: string
+  /** The appointment a reschedule replaces, left out of the overlap check. */
+  readonly replacesAppointmentId?: string
 }
 
 /** A created appointment, as the caller needs it for the row it links. */

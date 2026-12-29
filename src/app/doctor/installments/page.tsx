@@ -1,6 +1,7 @@
+import { Permission } from '@/core/constants'
 import type { Metadata } from 'next'
 import { prisma, runInTenantScope } from '@/core/db'
-import { requireStaffPanel } from '@/app/_shell/session'
+import { requirePanelPermission } from '@/app/_shell/session'
 import { listInstallments } from '@/modules/payments'
 import { ADMIN_INSTALLMENTS } from '@/app/catalog'
 import { Icon } from '@/core/components/icons'
@@ -8,6 +9,8 @@ import { formatMoney, formatNumber, fromClockParts } from '@/core/localization'
 import { realClock } from '@/core/lib/clock'
 import { effectiveAmount, effectiveDueInstant } from '@/app/_payments/installment-overrides'
 import { DoctorInstallmentsClient } from './_components/DoctorInstallmentsClient'
+import { InstallmentsTable } from '@/app/_payments/installments-table'
+import { can } from '@/modules/roles-permissions'
 
 export const metadata: Metadata = { title: ADMIN_INSTALLMENTS.title }
 
@@ -17,14 +20,14 @@ export const dynamic = 'force-dynamic'
 // 👈 زمان نیمه‌شب به عنوان LocalTime — همان مقداری که جدول سمت کلاینت استفاده می‌کند
 const MIDNIGHT = fromClockParts({ hour: 0, minute: 0 })
 
-export default async function DoctorInstallmentsPage({ 
-  searchParams 
-}: { 
-  searchParams: Promise<{ [key: string]: string | string[] | undefined }> 
+export default async function DoctorInstallmentsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>
 }) {
-  const session = await requireStaffPanel('doctor')
+  const session = await requirePanelPermission('doctor', Permission.ViewDebts)
   const params = await searchParams
-  
+
   const q = typeof params.q === 'string' ? params.q : ''
   const bucket = typeof params.bucket === 'string' ? params.bucket : ''
   const type = typeof params.type === 'string' ? params.type : 'ALL'
@@ -35,7 +38,7 @@ export default async function DoctorInstallmentsPage({
 
   const today = realClock()
   const todayTime = today.getTime()
-  
+
   // 👈 به جای چک کردن آیدی، از نام دکتر استفاده می‌کنیم (چون id توی تایپ نیست)
   const doctorName = await runInTenantScope(session.permissions, prisma(), async (tx) => {
     const user = await tx.user.findUnique({ where: { id: session.permissions.userId } })
@@ -44,8 +47,8 @@ export default async function DoctorInstallmentsPage({
 
   const rows = allRows.filter((row) => {
     // 👈 فیلتر کردن اقساطی که مال این دکتره
-    const rowDoctorName = row.appointment.doctor 
-      ? `${row.appointment.doctor.firstName} ${row.appointment.doctor.lastName}` 
+    const rowDoctorName = row.appointment.doctor
+      ? `${row.appointment.doctor.firstName} ${row.appointment.doctor.lastName}`
       : ''
     if (rowDoctorName !== doctorName) return false
 
@@ -53,10 +56,15 @@ export default async function DoctorInstallmentsPage({
     if (row.paidAmount >= totalPlan) return false
 
     if (q) {
-      const customerName = `${row.appointment.customer?.firstName} ${row.appointment.customer?.lastName ?? ''}`.toLowerCase()
+      const customerName =
+        `${row.appointment.customer?.firstName} ${row.appointment.customer?.lastName ?? ''}`.toLowerCase()
       const mobile = row.appointment.customer?.mobile || ''
       const serviceName = row.appointment.service?.name?.toLowerCase() || ''
-      if (!customerName.includes(q.toLowerCase()) && !mobile.includes(q) && !serviceName.includes(q.toLowerCase())) {
+      if (
+        !customerName.includes(q.toLowerCase()) &&
+        !mobile.includes(q) &&
+        !serviceName.includes(q.toLowerCase())
+      ) {
         return false
       }
     }
@@ -70,9 +78,14 @@ export default async function DoctorInstallmentsPage({
 
     if (bucket) {
       // 👈 سررسیدِ مؤثر: تاریخ موقت وقتی قسط هنوز پرداخت نشده — مثل جدول
-      const dueTime = effectiveDueInstant(row.note, row.paidAmount, new Date(row.dueAt), MIDNIGHT).getTime()
+      const dueTime = effectiveDueInstant(
+        row.note,
+        row.paidAmount,
+        new Date(row.dueAt),
+        MIDNIGHT,
+      ).getTime()
       const diffDays = Math.ceil((dueTime - todayTime) / (1000 * 3600 * 24))
-      
+
       if (bucket === 'today' && diffDays !== 0) return false
       if (bucket === 'tomorrow' && diffDays !== 1) return false
       if (bucket === 'this_week' && (diffDays < 0 || diffDays > 7)) return false
@@ -88,8 +101,22 @@ export default async function DoctorInstallmentsPage({
     0n,
   )
   // 👈 شمارش‌ها هم از سررسیدِ مؤثر استفاده می‌کنند تا با جدول و با دسته‌ها یکی باشند
-  const todayCount = rows.filter(r => Math.ceil((effectiveDueInstant(r.note, r.paidAmount, new Date(r.dueAt), MIDNIGHT).getTime() - todayTime) / (1000 * 3600 * 24)) === 0).length
-  const tomorrowCount = rows.filter(r => Math.ceil((effectiveDueInstant(r.note, r.paidAmount, new Date(r.dueAt), MIDNIGHT).getTime() - todayTime) / (1000 * 3600 * 24)) === 1).length
+  const todayCount = rows.filter(
+    (r) =>
+      Math.ceil(
+        (effectiveDueInstant(r.note, r.paidAmount, new Date(r.dueAt), MIDNIGHT).getTime() -
+          todayTime) /
+          (1000 * 3600 * 24),
+      ) === 0,
+  ).length
+  const tomorrowCount = rows.filter(
+    (r) =>
+      Math.ceil(
+        (effectiveDueInstant(r.note, r.paidAmount, new Date(r.dueAt), MIDNIGHT).getTime() -
+          todayTime) /
+          (1000 * 3600 * 24),
+      ) === 1,
+  ).length
 
   return (
     <div className="flex flex-col gap-6">
@@ -110,7 +137,9 @@ export default async function DoctorInstallmentsPage({
           </span>
           <span className="flex flex-col items-end">
             <span className="text-xs text-ink-3">{ADMIN_INSTALLMENTS.kpi.dueToday}</span>
-            <span className="mt-1 text-lg font-bold text-ink tabular-nums">{formatNumber(todayCount)}</span>
+            <span className="mt-1 text-lg font-bold text-ink tabular-nums">
+              {formatNumber(todayCount)}
+            </span>
           </span>
         </div>
         <div className="flex flex-row-reverse items-center justify-between rounded-xl border border-line bg-surface px-4 py-4">
@@ -119,7 +148,9 @@ export default async function DoctorInstallmentsPage({
           </span>
           <span className="flex flex-col items-end">
             <span className="text-xs text-ink-3">{ADMIN_INSTALLMENTS.kpi.dueTomorrow}</span>
-            <span className="mt-1 text-lg font-bold text-ink tabular-nums">{formatNumber(tomorrowCount)}</span>
+            <span className="mt-1 text-lg font-bold text-ink tabular-nums">
+              {formatNumber(tomorrowCount)}
+            </span>
           </span>
         </div>
         <div className="flex flex-row-reverse items-center justify-between rounded-xl border border-line bg-surface px-4 py-4">
@@ -137,51 +168,113 @@ export default async function DoctorInstallmentsPage({
           </span>
           <span className="flex flex-col items-end">
             <span className="text-xs text-ink-3">{ADMIN_INSTALLMENTS.kpi.totalUpcoming}</span>
-            <span className="mt-1 text-lg font-bold text-ink tabular-nums">{formatMoney(totalAmount)}</span>
+            <span className="mt-1 text-lg font-bold text-ink tabular-nums">
+              {formatMoney(totalAmount)}
+            </span>
           </span>
         </div>
       </div>
 
-      <form action="/doctor/installments" method="GET" className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-5">
+      <form
+        action="/doctor/installments"
+        method="GET"
+        className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-5"
+      >
         <div className="grid grid-cols-1 gap-4 panel:grid-cols-3">
-           <div className="relative">
-             <Icon name="search" size="compact" className="absolute right-3 top-3 text-ink-3" />
-             <input 
-               type="text" 
-               name="q"
-               defaultValue={q}
-               placeholder={ADMIN_INSTALLMENTS.searchPlaceholder} 
-               className="w-full rounded-lg border border-line-2 pl-3 pr-9 py-2 text-sm" 
-             />
-           </div>
+          <div className="relative">
+            <Icon name="search" size="compact" className="absolute right-3 top-3 text-ink-3" />
+            <input
+              type="text"
+              name="q"
+              defaultValue={q}
+              placeholder={ADMIN_INSTALLMENTS.searchPlaceholder}
+              className="w-full rounded-lg border border-line-2 pl-3 pr-9 py-2 text-sm"
+            />
+          </div>
 
-           <select name="type" defaultValue={type} className="rounded-lg border border-line-2 px-3 py-2 text-sm text-ink-2">
-              <option value="ALL">{ADMIN_INSTALLMENTS.filterAll}</option>
-              <option value="INSTALLMENT">{ADMIN_INSTALLMENTS.filterInstallment}</option>
-              <option value="CHEQUE">{ADMIN_INSTALLMENTS.filterCheque}</option>
-           </select>
+          <select
+            name="type"
+            defaultValue={type}
+            className="rounded-lg border border-line-2 px-3 py-2 text-sm text-ink-2"
+          >
+            <option value="ALL">{ADMIN_INSTALLMENTS.filterAll}</option>
+            <option value="INSTALLMENT">{ADMIN_INSTALLMENTS.filterInstallment}</option>
+            <option value="CHEQUE">{ADMIN_INSTALLMENTS.filterCheque}</option>
+          </select>
         </div>
 
         <div className="flex flex-wrap gap-2">
-           <button type="submit" name="bucket" value="" className={`rounded-full px-5 py-2 text-sm font-semibold ${bucket === '' ? 'bg-brand text-ink-inverse' : 'border border-line-2 bg-surface text-ink-2'}`}>{ADMIN_INSTALLMENTS.filterAll}</button>
-           <button type="submit" name="bucket" value="today" className={`rounded-full px-5 py-2 text-sm font-semibold ${bucket === 'today' ? 'bg-brand text-ink-inverse' : 'border border-line-2 bg-surface text-ink-2'}`}>{ADMIN_INSTALLMENTS.filterToday}</button>
-           <button type="submit" name="bucket" value="tomorrow" className={`rounded-full px-5 py-2 text-sm font-semibold ${bucket === 'tomorrow' ? 'bg-brand text-ink-inverse' : 'border border-line-2 bg-surface text-ink-2'}`}>{ADMIN_INSTALLMENTS.filterTomorrow}</button>
-           <button type="submit" name="bucket" value="this_week" className={`rounded-full px-5 py-2 text-sm font-semibold ${bucket === 'this_week' ? 'bg-brand text-ink-inverse' : 'border border-line-2 bg-surface text-ink-2'}`}>{ADMIN_INSTALLMENTS.filterThisWeek}</button>
-           <button type="submit" name="bucket" value="this_month" className={`rounded-full px-5 py-2 text-sm font-semibold ${bucket === 'this_month' ? 'bg-brand text-ink-inverse' : 'border border-line-2 bg-surface text-ink-2'}`}>{ADMIN_INSTALLMENTS.filterThisMonth}</button>
-           <button type="button" className="rounded-full border border-line-2 bg-surface px-5 py-2 text-sm font-semibold text-ink-2">{ADMIN_INSTALLMENTS.filterCustom}</button>
+          <button
+            type="submit"
+            name="bucket"
+            value=""
+            className={`rounded-full px-5 py-2 text-sm font-semibold ${bucket === '' ? 'bg-brand text-ink-inverse' : 'border border-line-2 bg-surface text-ink-2'}`}
+          >
+            {ADMIN_INSTALLMENTS.filterAll}
+          </button>
+          <button
+            type="submit"
+            name="bucket"
+            value="today"
+            className={`rounded-full px-5 py-2 text-sm font-semibold ${bucket === 'today' ? 'bg-brand text-ink-inverse' : 'border border-line-2 bg-surface text-ink-2'}`}
+          >
+            {ADMIN_INSTALLMENTS.filterToday}
+          </button>
+          <button
+            type="submit"
+            name="bucket"
+            value="tomorrow"
+            className={`rounded-full px-5 py-2 text-sm font-semibold ${bucket === 'tomorrow' ? 'bg-brand text-ink-inverse' : 'border border-line-2 bg-surface text-ink-2'}`}
+          >
+            {ADMIN_INSTALLMENTS.filterTomorrow}
+          </button>
+          <button
+            type="submit"
+            name="bucket"
+            value="this_week"
+            className={`rounded-full px-5 py-2 text-sm font-semibold ${bucket === 'this_week' ? 'bg-brand text-ink-inverse' : 'border border-line-2 bg-surface text-ink-2'}`}
+          >
+            {ADMIN_INSTALLMENTS.filterThisWeek}
+          </button>
+          <button
+            type="submit"
+            name="bucket"
+            value="this_month"
+            className={`rounded-full px-5 py-2 text-sm font-semibold ${bucket === 'this_month' ? 'bg-brand text-ink-inverse' : 'border border-line-2 bg-surface text-ink-2'}`}
+          >
+            {ADMIN_INSTALLMENTS.filterThisMonth}
+          </button>
+          <button
+            type="button"
+            className="rounded-full border border-line-2 bg-surface px-5 py-2 text-sm font-semibold text-ink-2"
+          >
+            {ADMIN_INSTALLMENTS.filterCustom}
+          </button>
         </div>
 
         <div className="flex justify-end gap-2 border-t border-line pt-4">
-           <a href="/doctor/installments" className="rounded-lg border border-line-2 px-4 py-2 text-sm font-semibold text-ink-2 flex items-center justify-center hover:bg-surface-2 transition-colors">
-             {ADMIN_INSTALLMENTS.clearFilters}
-           </a>
-           <button type="submit" className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-ink-inverse flex items-center gap-2 hover:bg-brand-600 transition-colors">
-              <Icon name="filter" size="compact" /> {ADMIN_INSTALLMENTS.applyFilters}
-           </button>
+          <a
+            href="/doctor/installments"
+            className="rounded-lg border border-line-2 px-4 py-2 text-sm font-semibold text-ink-2 flex items-center justify-center hover:bg-surface-2 transition-colors"
+          >
+            {ADMIN_INSTALLMENTS.clearFilters}
+          </a>
+          <button
+            type="submit"
+            className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-ink-inverse flex items-center gap-2 hover:bg-brand-600 transition-colors"
+          >
+            <Icon name="filter" size="compact" /> {ADMIN_INSTALLMENTS.applyFilters}
+          </button>
         </div>
       </form>
 
-      <DoctorInstallmentsClient rows={rows} />
+      {/* A doctor given «ثبت پرداخت» or «پیگیری بدهی» works the same table the desk works. */}
+      {can(session.permissions, Permission.RecordPayment) ||
+      can(session.permissions, Permission.FollowUpDebt) ? (
+        <InstallmentsTable rows={rows} panel="doctor" />
+      ) : (
+        <DoctorInstallmentsClient rows={rows} />
+      )}
     </div>
   )
 }

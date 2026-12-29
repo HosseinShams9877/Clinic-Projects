@@ -26,7 +26,7 @@ export { appointmentBalance, asBalance, customerBalance, isOwed } from './lib/ba
 
 export { cachedCustomerBalance, recomputeCustomerTotals } from './lib/cache'
 
-export { assertDiscountAllowed } from './lib/discount'
+export { assertDiscountAllowed, requireDiscountAllowed } from './lib/discount'
 
 // 👇 این خط تغییر کرده است
 export { customerCharges, customerLedger, customerPayments, listInstallments } from './lib/queries'

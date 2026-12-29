@@ -17,6 +17,7 @@ import {
 import { APPOINTMENTS_PAGE } from '@/app/catalog'
 import type { BookingDialogProps } from './booking-dialog'
 import { BookingDialog } from './booking-dialog'
+import { DAY_GRID } from './catalog'
 import type { WeekDayData } from './page-data'
 import { RowActions } from './row-actions'
 
@@ -65,12 +66,25 @@ function WeekCard({
   readonly writable: boolean
   readonly slotMinutesByDoctorId?: Readonly<Record<string, number | null>>
 }) {
+  // A holiday the clinic keeps closed takes no new booking — the guard would refuse
+  // one — so the card offers none. What is already booked on the day still shows.
+  const closed = day.holiday !== null && !day.holiday.bookable
   return (
     <section className="flex flex-col rounded-md border border-line bg-surface p-4">
       <header className="flex items-baseline justify-between gap-2 border-b border-line pb-2">
-        <h3 className="font-bold text-ink">
-          {weekdayName(jalaliWeekday(asLocalDate(day.localDate)))}{' '}
-          {toPersianDigits(jalaliParts(asLocalDate(day.localDate)).day)}
+        <h3 className="flex flex-wrap items-baseline gap-2 font-bold text-ink">
+          <span>
+            {weekdayName(jalaliWeekday(asLocalDate(day.localDate)))}{' '}
+            {toPersianDigits(jalaliParts(asLocalDate(day.localDate)).day)}
+          </span>
+          {day.holiday === null ? null : (
+            <span
+              className="rounded-pill bg-warn-bg px-2 py-[2px] text-[11px] font-semibold text-warn"
+              title={day.holiday.title}
+            >
+              {`${DAY_GRID.holidayBadge} — ${day.holiday.title}`}
+            </span>
+          )}
         </h3>
         <span className="text-xs text-ink-3">{formatDate(asLocalDate(day.localDate), 'short')}</span>
       </header>
@@ -106,7 +120,7 @@ function WeekCard({
         </ul>
       )}
 
-      {writable && day.doctors.length > 0 ? (
+      {writable && !closed && day.doctors.length > 0 ? (
         <div className="mt-3 flex flex-wrap gap-1">
           {day.doctors.map((doctor) => (
             <BookingDialog

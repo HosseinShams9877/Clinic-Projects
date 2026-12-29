@@ -18,7 +18,7 @@ import {
   monthName,
   toPersianDigits,
 } from '@/core/localization'
-import { AudienceGroupKey, AcquisitionSource, isMember } from '@/core/constants'
+import { AudienceGroupKey, AcquisitionSource, isMember, Permission } from '@/core/constants'
 import { ACQUISITION_SOURCE_LABELS } from '@/modules/customers'
 import { AUDIENCE_GROUP_LABELS, evaluateGroup } from '@/modules/audience-groups'
 import { readNewCustomersThisMonth } from '@/modules/dashboard'
@@ -30,7 +30,7 @@ import { CUSTOMERS_PAGE } from '@/app/catalog'
 import { loadCustomersList } from '@/app/_customers/page-data'
 import { CustomerSearchForm, CUSTOMER_QUERY_PARAM } from '@/app/_customers/customers-search'
 import { Pagination, paginate, pageFromParam } from '@/app/_components/Pagination'
-import { requireStaffPanel } from '@/app/_shell/session'
+import { requirePanelPermission } from '@/app/_shell/session'
 
 import { AddCustomerDialog } from './_components/AddCustomerDialog'
 import { ExportButton } from './_components/ExportButton'
@@ -57,7 +57,7 @@ export default async function ReceptionCustomersPage({
 }: {
   readonly searchParams: PageSearchParams
 }) {
-  const session = await requireStaffPanel('reception')
+  const session = await requirePanelPermission('reception', Permission.ViewAllCustomers)
   const params = await searchParams
   const query = asString(params[CUSTOMER_QUERY_PARAM])
   const group = groupFromParam(params[GROUP_PARAM])
@@ -82,7 +82,7 @@ export default async function ReceptionCustomersPage({
   const rows = applyGroupFilter(data.list.rows, data.groupIds, group)
   const page = pageFromParam(params.page)
   const { slice, totalPages } = paginate(rows, page)
-  
+
   const hrefFor = (next: number): string => {
     const sp = new URLSearchParams()
     if (query !== '') sp.set(CUSTOMER_QUERY_PARAM, query)
@@ -103,7 +103,11 @@ export default async function ReceptionCustomersPage({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {/* 👈 اضافه کردن پراپ doctorNames */}
-          <ExportButton rows={rows} doctorNames={data.list.doctorNames} dateStamp={realClock().toISOString().slice(0, 10)} />
+          <ExportButton
+            rows={rows}
+            doctorNames={data.list.doctorNames}
+            dateStamp={realClock().toISOString().slice(0, 10)}
+          />
           <AddCustomerDialog />
         </div>
       </div>
@@ -261,7 +265,7 @@ function CustomerRow({ row }: { readonly row: CustomerListRow }) {
           {row.consentWhatsApp ? ADMIN_CUSTOMERS.messageable.yes : ADMIN_CUSTOMERS.messageable.no}
         </span>
       </td>
-      
+
       {/* 👈 ستون دکمه‌های عملیات */}
       <td className="px-4 py-3">
         <div className="flex items-center justify-center gap-1.5">

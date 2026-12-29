@@ -1,0 +1,33 @@
+/* V5 shared interaction and typography layer; existing brand and navigation preserved. */
+:root{--v5-border:#dfe7ed;--v5-ink:#213747;--v5-muted:#53697a;--v5-blue:#347a9d}
+body,button,input,select,textarea,option{font-family:Vazirmatn,Vazir,Tahoma,sans-serif}
+.content{min-width:0}.cx,.dr{color:var(--v5-ink)}
+.dr .btn,.cx .btn,.cx-modal .btn{font-size:13px;font-weight:600;min-height:36px}
+.dr .btn-sm,.cx .btn-sm,.cx-modal .btn-sm{font-size:12px;min-height:32px}
+.cx-table,.dr-table{font-size:13px;line-height:1.75}.cx-table th,.dr-table th{font-size:12px;color:#42596b!important;font-weight:700;background:#f1f5f8!important}
+.cx-table small,.dr-table small,.dr-sub,.cx-sub{font-size:12px;line-height:1.65;color:var(--v5-muted)}
+.cx .input,.dr .input,.cx-modal .input,.cx select,.dr select,.cx-modal select{font-family:inherit;font-size:14px!important;min-height:39px}
+select option{font-size:14px;line-height:2;color:#23394b;background:white}
+.cx-event{font-size:13px!important;line-height:1.45!important;padding:5px 7px!important;color:#163b54;border-inline-start:3px solid #6b9ebd!important}
+.cx-event b,.cx-event span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cx-event span{font-size:12px!important}.cx-event.done{color:#1e6345}.cx-event.arrived{color:#7d4b0d}
+.cx-cal-head{font-size:13px!important;min-height:54px}.cx-cal-head small{font-size:12px!important}
+.v5-picker{min-width:160px;margin-bottom:6px;position:relative}.v5-pickerline{display:flex;align-items:center;gap:6px}.v5-pickerline input{flex:1;min-width:0}.v5-pickerline button{flex:none}
+.v4-results{background:#fff;border:1px solid #b9ccd8;border-radius:9px;max-height:210px;overflow:auto;box-shadow:0 6px 20px #183c5418;padding:4px;position:relative;z-index:5}
+.v4-results[hidden]{display:none!important}.v4-results button{display:block;width:100%;text-align:right;border:0;background:#fff;padding:9px 12px;font:inherit;color:#233d50;border-radius:5px;cursor:pointer}.v4-results button:hover,.v4-results button:focus{background:#eaf3f8}.v4-results small{padding:10px;display:block}
+.cx-modal .field label,.dr-msection h3{font-size:13px!important;color:var(--v5-ink);font-weight:700}
+.v5-profit-box{background:#f0f7f5;border:1px solid #cae0d7;border-radius:12px;padding:16px;margin-top:12px}.v5-profit-box h3{font-size:15px;margin-bottom:12px}.v5-profit-box small{color:#526f65;font-size:12px}
+.v5-positive{color:#206a4c}.v5-negative{color:#b24b44}
+.v5-two{display:grid;grid-template-columns:1.4fr 1fr;gap:14px;margin-top:16px;align-items:start}.v5-filterbar{display:flex;align-items:end;gap:16px;background:white;border:1px solid var(--v5-border);border-radius:10px;padding:12px;margin:0 0 16px}.v5-filterbar .field{max-width:180px}.v5-filterbar span{padding:9px;color:var(--v5-muted);font-size:12px}
+.v4-bars{display:grid;gap:13px;padding:12px 0}.v4-bars>div{display:grid;grid-template-columns:minmax(105px,1fr) 2fr minmax(78px,auto);gap:10px;align-items:center;font-size:12px}.v4-bars>div>div{height:13px;background:#edf2f5;border-radius:5px;overflow:hidden}.v4-bars i{display:block;height:100%;background:#397e9e;border-radius:5px}.v4-bars b{font-size:12px;text-align:left}
+.v5-category-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}.v5-category-grid>div{display:grid;grid-template-columns:1fr auto;align-items:center;border:1px solid var(--v5-border);padding:12px;border-radius:9px;gap:8px}.v5-category-grid span{grid-row:2;color:var(--v5-muted);font-size:12px}.v5-category-grid button{grid-column:2;grid-row:1/3}
+.v5-profile{margin-bottom:16px}.cx-kpi{background:#fff!important;border:1px solid var(--v5-border)!important;border-radius:12px!important;box-shadow:none!important}.cx-kpi strong{font-size:clamp(16px,1.5vw,25px)!important;line-height:1.5}
+.dr-cycle-layout{grid-template-columns:minmax(230px,.72fr) minmax(0,2fr)}.dr-cycle-list{max-height:680px}.dr-cycle-item strong{font-size:14px}.dr-cycle-item small{font-size:12px}.dr-cycle-details .dr-table td{padding:10px 8px;white-space:normal}.dr-cycle-details .dr-table td:last-child{min-width:145px}.dr-money strong{font-size:17px}
+@media(max-width:1100px){.dr-cycle-layout,.v5-two{grid-template-columns:1fr}.dr-cycle-list{max-height:350px}.v5-two .card{min-width:0}}
+@media(max-width:650px){.v5-filterbar{flex-wrap:wrap}.v4-bars>div{grid-template-columns:100px 1fr 75px;font-size:11px}.dr-cycle-list{grid-template-columns:1fr}.cx-modal .v5-pickerline{flex-wrap:wrap}}
+body[data-cx-page="inventory"] .cx-table td:nth-child(2){font-weight:800;font-size:15px;color:#23455b}
+body[data-cx-page="inventory"] .cx-table td:first-child{min-width:170px}
+body[data-cx-page="inventory"] .cx-tools{background:white;border:1px solid var(--v5-border);border-radius:11px;padding:12px}
+.dr .dr-cycle-details .dr-table td:nth-child(4){min-width:100px}
+body[data-cx-page="calls"] .cx-tools{flex-wrap:wrap}
+body[data-cx-page="calls"] .cx-table th:last-child{min-width:190px}
+body[data-cx-role="admin"] .nav,body[data-cx-role="reception"] .nav,body[data-cx-role="doctor"] .nav{scrollbar-width:thin}

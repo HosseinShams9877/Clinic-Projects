@@ -70,8 +70,8 @@ import { DomainError, NotFoundError } from '@/core/types'
 
 import type { CyclesMessageKey } from '../catalog'
 import type { CompletedSessionFacts, CycleRow } from '../types'
-import { readUtcOffsetMinutes } from './settings'
-import { nextDueInstant } from './next-due'
+import { readCycleSettings, readUtcOffsetMinutes } from './settings'
+import { anchoredDueInstant, nextDueInstant } from './next-due'
 import { asCycleStatus, assertCycleTransition, isCycleClosed, OPEN_CYCLE_STATUSES } from './status'
 
 /** The appointment columns the module links a completed session through. */
@@ -291,6 +291,19 @@ async function linkSession(
  * otherwise: a customer who just attended is not due, and the sweep will move them to
  * `DUE` when their day arrives. A cycle with no total (`defaultSessions = 0`) stays
  * open until the manager closes it.
+ *
+ * ## The «چرخه درمان» setting `rescheduleShiftsDueDates`
+ *
+ * The next due date is where the clinic's setting is obeyed:
+ *
+ * - **On** (the default): `lastSessionAt + interval`. A session that was moved, or
+ *   simply happened on another day, moves every due date after it.
+ * - **Off**: the course keeps the schedule it started on — `startedAt` plus whole
+ *   intervals (`anchoredDueInstant`). A session that moved does not move the rest.
+ *
+ * The setting is read at the moment of the recompute, so a manager who flips it
+ * changes the due date each course gets at its *next* completed session; no stored
+ * due date is rewritten by the flip itself.
  */
 async function recomputeCycle(
   tx: TransactionClient,
@@ -300,7 +313,7 @@ async function recomputeCycle(
 ): Promise<void> {
   const cycle = await tx.treatmentCycle.findUnique({
     where: { id: cycleId, tenantId },
-    select: { id: true, intervalDays: true, totalSessions: true, status: true },
+    select: { id: true, intervalDays: true, totalSessions: true, status: true, startedAt: true },
   })
   if (cycle === null) return
 
@@ -339,13 +352,24 @@ async function recomputeCycle(
     assertCycleTransition(asCycleStatus(cycle.status), CycleStatus.Completed)
   }
 
+  const { rescheduleShiftsDueDates } = await readCycleSettings(tx, tenantId)
+  const nextDueDate = rescheduleShiftsDueDates
+    ? nextDueInstant(lastSessionAt, cycle.intervalDays, utcOffsetMinutes)
+    : anchoredDueInstant({
+        startedAt: cycle.startedAt,
+        lastSessionAt,
+        completedSessions: sessions.length,
+        intervalDays: cycle.intervalDays,
+        utcOffsetMinutes,
+      })
+
   await tx.treatmentCycle.update({
     where: { id: cycle.id },
     data: {
       completedSessions: sessions.length,
       currentSessionNumber: sessions.length + 1,
       lastSessionAt,
-      nextDueDate: nextDueInstant(lastSessionAt, cycle.intervalDays, utcOffsetMinutes),
+      nextDueDate,
       status: finished ? CycleStatus.Completed : CycleStatus.Active,
       // A customer who attended is not on the desk's list. This is rule 5's third exit,
       // and it runs here rather than in the contact-list refresh so a completion and its

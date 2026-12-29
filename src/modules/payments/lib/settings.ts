@@ -25,7 +25,13 @@ const SETTINGS_SELECT = {
 export interface PaymentSettings {
   /** Toggle 3 — whether a discount may be recorded at all (`04-roles-permissions.md` §4). */
   readonly discountAllowed: boolean
-  /** «سقف تخفیف منشی» — NULL is no ceiling, which for a secretary is no discount. */
+  /**
+   * «سقف تخفیف منشی» — NULL is no ceiling, which for a secretary is no discount.
+   *
+   * **In Toman, not Rial** — the one stored amount that is: the settings form labels
+   * the field «(تومان)» and stores the typed digits as they are. `lib/discount.ts`
+   * converts before it compares against a discount, which is Rial.
+   */
   readonly secretaryDiscountCap: bigint | null
   /** §4.4's policy — NULL is no refund until the manager sets one. */
   readonly depositRefundPolicy: DepositRefundPolicy | null

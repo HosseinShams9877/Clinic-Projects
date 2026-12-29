@@ -43,9 +43,14 @@ export interface GroupCard {
 /** The card's props: the eight built-ins, as the page composed them. */
 export interface AudienceGroupsCardProps {
   readonly groups: readonly GroupCard[]
+  /** The customers page of the panel the card is in; the manager's when not given. */
+  readonly customersHref?: string
 }
 
-export function AudienceGroupsCard({ groups }: AudienceGroupsCardProps) {
+export function AudienceGroupsCard({
+  groups,
+  customersHref = '/admin/customers',
+}: AudienceGroupsCardProps) {
   return (
     <section className="flex flex-col gap-4 rounded-md border border-line bg-surface">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
@@ -56,7 +61,7 @@ export function AudienceGroupsCard({ groups }: AudienceGroupsCardProps) {
           {ADMIN_CAMPAIGNS.groupsTitle}
         </h2>
         <Link
-          href="/admin/customers"
+          href={customersHref}
           className="inline-flex items-center gap-1 text-xs font-semibold text-brand no-underline hover:underline"
         >
           {ADMIN_CAMPAIGNS.groupsManual}

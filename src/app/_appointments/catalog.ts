@@ -108,3 +108,19 @@ export const RESULT_PAYMENT_METHOD_LABELS = {
   CARD: 'کارت',
   ONLINE: 'آنلاین',
 } as const
+
+/**
+ * The day and week grids' own notices: a holiday, and a slot an earlier session is
+ * still running through.
+ *
+ * The holiday sentences state the toggle's answer rather than the toggle — the desk
+ * needs to know whether the day takes bookings, not which switch decided it.
+ */
+export const DAY_GRID = {
+  holidayClosed: '— این روز تعطیل است و نوبت‌دهی در آن بسته است.',
+  holidayOpen: '— این روز تعطیل است، اما نوبت‌دهی در روزهای تعطیل فعال است.',
+  closedCell: 'تعطیل',
+  holidayBadge: 'تعطیل',
+  carried: 'ادامه نوبت قبلی',
+  carriedUntil: 'تا',
+} as const

@@ -1,3 +1,4 @@
+import { Permission } from '@/core/constants'
 import type { Metadata } from 'next'
 import { prisma, runInTenantScope } from '@/core/db'
 import { realClock } from '@/core/lib/clock'
@@ -10,11 +11,17 @@ import { clinicDebts, readDebtSettings } from '@/modules/debts'
 import { listServices } from '@/modules/services'
 import { paymentsThisMonth } from '@/modules/payments'
 import { Pagination, paginate, pageFromParam } from '@/app/_components/Pagination'
-import { requireStaffPanel } from '@/app/_shell/session'
+import { requirePanelPermission } from '@/app/_shell/session'
 
 import { DebtsKpi } from './_components/DebtsKpi'
 import { BucketChips } from './_components/BucketChips'
-import { asString, bucketCounts, allDebtRows, bucketFromParam, matchesQuery } from './_components/helpers'
+import {
+  asString,
+  bucketCounts,
+  allDebtRows,
+  bucketFromParam,
+  matchesQuery,
+} from './_components/helpers'
 import { DebtRowView, Th } from './_components/DebtRowView'
 
 // 👈 این خط باعث میشه صفحه با هر پرداخت آپدیت بشه
@@ -36,9 +43,9 @@ const DEBT_COLUMNS = [
 ] as const
 
 export default async function AdminDebtsPage({ searchParams }: { searchParams: any }) {
-  const session = await requireStaffPanel('admin')
+  const session = await requirePanelPermission('admin', Permission.ViewDebts)
   const params = await searchParams
-  
+
   const query = asString(params.q)
   const doctorId = asString(params.doctor)
   const bucket = bucketFromParam(params.bucket)
@@ -47,22 +54,22 @@ export default async function AdminDebtsPage({ searchParams }: { searchParams: a
 
   const data = await runInTenantScope(session.permissions, prisma(), async (tx) => {
     const settings = await readDebtSettings(tx, session.tenantId)
-    
+
     // ۱. گرفتن بدهی‌ها
     const [buckets, collectedRial, services] = await Promise.all([
       clinicDebts({ tx, ctx: session.permissions, now }),
       paymentsThisMonth(tx, session.tenantId, now, settings.utcOffsetMinutes),
       listServices({ tx, ctx: session.permissions }),
     ])
-    
+
     const rows = allDebtRows(buckets)
-    const allDoctorIds = Array.from(new Set(rows.map(r => r.doctorId)))
-    
+    const allDoctorIds = Array.from(new Set(rows.map((r) => r.doctorId)))
+
     // ۲. گرفتن تمام اقساط مربوط به این بیماران (برای تشخیص نوع بدهی)
-    const appointmentIds = rows.map(r => r.appointmentId)
+    const appointmentIds = rows.map((r) => r.appointmentId)
     const installments = await tx.installment.findMany({
       where: { appointmentId: { in: appointmentIds } },
-      select: { id: true, appointmentId: true, type: true }
+      select: { id: true, appointmentId: true, type: true },
     })
 
     return {
@@ -79,34 +86,32 @@ export default async function AdminDebtsPage({ searchParams }: { searchParams: a
   const allRows = allDebtRows(data.buckets)
 
   // ۳. ساخت نگاشت (Map) برای تشخیص نوع بدهی هر نوبت
-  const installmentByAppointment = new Map(data.installments.map(i => [i.appointmentId, i.type]))
-  
+  const installmentByAppointment = new Map(data.installments.map((i) => [i.appointmentId, i.type]))
+
   // 👈 اضافه کردن نوع بدهی به ردیف‌ها
-  const typedRows = allRows.map(row => ({
+  const typedRows = allRows.map((row) => ({
     ...row,
-    type: installmentByAppointment.get(row.appointmentId) || 'NORMAL'
+    type: installmentByAppointment.get(row.appointmentId) || 'NORMAL',
   }))
 
-  const visible = typedRows.filter(
-    (row) => {
-      if (doctorId !== '' && row.doctorId !== doctorId) return false
-      if (bucket !== null && row.bucket !== bucket) return false
-      if (!matchesQuery(row, query)) return false
+  const visible = typedRows.filter((row) => {
+    if (doctorId !== '' && row.doctorId !== doctorId) return false
+    if (bucket !== null && row.bucket !== bucket) return false
+    if (!matchesQuery(row, query)) return false
 
-      // 👈 فیلتر کردن بر اساس نوع (قسط یا چک)
-      if (typeFilter === 'INSTALLMENT') {
-        return row.type === 'INSTALLMENT'
-      }
-      if (typeFilter === 'CHEQUE') {
-        return row.type === 'CHEQUE'
-      }
-      return true
+    // 👈 فیلتر کردن بر اساس نوع (قسط یا چک)
+    if (typeFilter === 'INSTALLMENT') {
+      return row.type === 'INSTALLMENT'
     }
-  )
+    if (typeFilter === 'CHEQUE') {
+      return row.type === 'CHEQUE'
+    }
+    return true
+  })
 
   const page = pageFromParam(params.page)
   const { slice, totalPages } = paginate(visible, page)
-  
+
   const over30Count = data.buckets.overdue30?.length ?? 0
   const between1and7Count = data.buckets.overdue7?.length ?? 0
 
@@ -120,7 +125,9 @@ export default async function AdminDebtsPage({ searchParams }: { searchParams: a
       </div>
       <div className="flex items-start gap-3 rounded-lg bg-info-bg px-4 py-3 text-sm text-info border border-info/20">
         <Icon name="info" size="card" />
-        <span>کل بدهی کلینیک به بدهی‌های باز است؛ ثبت پرداخت و پیگیری در صفحه پیشخوان انجام می‌شود.</span>
+        <span>
+          کل بدهی کلینیک به بدهی‌های باز است؛ ثبت پرداخت و پیگیری در صفحه پیشخوان انجام می‌شود.
+        </span>
       </div>
 
       <DebtsKpi
@@ -130,64 +137,119 @@ export default async function AdminDebtsPage({ searchParams }: { searchParams: a
         between1and7Count={between1and7Count}
       />
 
-      <form action="/admin/debts" method="GET" className="flex flex-col gap-6 rounded-xl border border-line bg-surface p-5">
+      <form
+        action="/admin/debts"
+        method="GET"
+        className="flex flex-col gap-6 rounded-xl border border-line bg-surface p-5"
+      >
         <div className="grid grid-cols-1 gap-4 panel:grid-cols-3">
           <div className="flex flex-col gap-2">
-             <label className="text-xs font-semibold text-ink-3">جستجو</label>
-             <input type="text" name="q" defaultValue={query} placeholder="نام مشتری، تلفن یا خدمت..." className="rounded-lg border border-line-2 px-3 py-2 text-sm" />
+            <label className="text-xs font-semibold text-ink-3">جستجو</label>
+            <input
+              type="text"
+              name="q"
+              defaultValue={query}
+              placeholder="نام مشتری، تلفن یا خدمت..."
+              className="rounded-lg border border-line-2 px-3 py-2 text-sm"
+            />
           </div>
           <div className="flex flex-col gap-2">
-             <label className="text-xs font-semibold text-ink-3">پزشک</label>
-             <select name="doctor" defaultValue={doctorId} className="rounded-lg border border-line-2 px-3 py-2 text-sm">
-                <option value="">همه پزشکان</option>
-                {uniqueDoctors.map(doc => (
-                  <option key={doc.id} value={doc.id}>{doc.name}</option>
-                ))}
-             </select>
+            <label className="text-xs font-semibold text-ink-3">پزشک</label>
+            <select
+              name="doctor"
+              defaultValue={doctorId}
+              className="rounded-lg border border-line-2 px-3 py-2 text-sm"
+            >
+              <option value="">همه پزشکان</option>
+              {uniqueDoctors.map((doc) => (
+                <option key={doc.id} value={doc.id}>
+                  {doc.name}
+                </option>
+              ))}
+            </select>
           </div>
           <div className="flex flex-col gap-2">
-             <label className="text-xs font-semibold text-ink-3">بازه مبلغ (تومان)</label>
-             <div className="flex items-center gap-2">
-                <input type="text" placeholder="از مبلغ" className="w-full rounded-lg border border-line-2 px-3 py-2 text-sm" />
-                <span>-</span>
-                <input type="text" placeholder="تا مبلغ" className="w-full rounded-lg border border-line-2 px-3 py-2 text-sm" />
-             </div>
+            <label className="text-xs font-semibold text-ink-3">بازه مبلغ (تومان)</label>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                placeholder="از مبلغ"
+                className="w-full rounded-lg border border-line-2 px-3 py-2 text-sm"
+              />
+              <span>-</span>
+              <input
+                type="text"
+                placeholder="تا مبلغ"
+                className="w-full rounded-lg border border-line-2 px-3 py-2 text-sm"
+              />
+            </div>
           </div>
         </div>
 
         <div className="grid grid-cols-1 gap-4 panel:grid-cols-2">
-           <div className="flex flex-col gap-2">
-              <label className="text-xs font-semibold text-ink-3">قدمت سررسید</label>
-              <BucketChips
-                active={bucket}
-                counts={bucketCounts(allRows)}
-                total={allRows.length}
-                query={query}
-                doctorId={doctorId}
-              />
-           </div>
-           <div className="flex flex-col gap-2">
-              <label className="text-xs font-semibold text-ink-3">نوع بدهی</label>
-              <div className="flex gap-2">
-                 <button type="submit" name="type" value="" className={`rounded-full px-6 py-2 text-sm font-semibold ${typeFilter === '' ? 'bg-brand text-ink-inverse' : 'border border-line-2 bg-surface text-ink-2'}`}>همه</button>
-                 <button type="submit" name="type" value="INSTALLMENT" className={`rounded-full px-6 py-2 text-sm font-semibold ${typeFilter === 'INSTALLMENT' ? 'bg-brand text-ink-inverse' : 'border border-line-2 bg-surface text-ink-2'}`}>قسط</button>
-                 <button type="submit" name="type" value="CHEQUE" className={`rounded-full px-6 py-2 text-sm font-semibold ${typeFilter === 'CHEQUE' ? 'bg-brand text-ink-inverse' : 'border border-line-2 bg-surface text-ink-2'}`}>چک</button>
-              </div>
-           </div>
+          <div className="flex flex-col gap-2">
+            <label className="text-xs font-semibold text-ink-3">قدمت سررسید</label>
+            <BucketChips
+              active={bucket}
+              counts={bucketCounts(allRows)}
+              total={allRows.length}
+              query={query}
+              doctorId={doctorId}
+            />
+          </div>
+          <div className="flex flex-col gap-2">
+            <label className="text-xs font-semibold text-ink-3">نوع بدهی</label>
+            <div className="flex gap-2">
+              <button
+                type="submit"
+                name="type"
+                value=""
+                className={`rounded-full px-6 py-2 text-sm font-semibold ${typeFilter === '' ? 'bg-brand text-ink-inverse' : 'border border-line-2 bg-surface text-ink-2'}`}
+              >
+                همه
+              </button>
+              <button
+                type="submit"
+                name="type"
+                value="INSTALLMENT"
+                className={`rounded-full px-6 py-2 text-sm font-semibold ${typeFilter === 'INSTALLMENT' ? 'bg-brand text-ink-inverse' : 'border border-line-2 bg-surface text-ink-2'}`}
+              >
+                قسط
+              </button>
+              <button
+                type="submit"
+                name="type"
+                value="CHEQUE"
+                className={`rounded-full px-6 py-2 text-sm font-semibold ${typeFilter === 'CHEQUE' ? 'bg-brand text-ink-inverse' : 'border border-line-2 bg-surface text-ink-2'}`}
+              >
+                چک
+              </button>
+            </div>
+          </div>
         </div>
-        
+
         <div className="flex justify-end gap-2 border-t border-line pt-4">
-           <a href="/admin/debts" className="rounded-lg border border-line-2 px-4 py-2 text-sm font-semibold text-ink-2 flex items-center justify-center">پاک کردن فیلترها</a>
-           <button type="submit" className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-ink-inverse flex items-center gap-2">
-              <Icon name="filter" size="compact" /> اعمال فیلترها
-           </button>
+          <a
+            href="/admin/debts"
+            className="rounded-lg border border-line-2 px-4 py-2 text-sm font-semibold text-ink-2 flex items-center justify-center"
+          >
+            پاک کردن فیلترها
+          </a>
+          <button
+            type="submit"
+            className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-ink-inverse flex items-center gap-2"
+          >
+            <Icon name="filter" size="compact" /> اعمال فیلترها
+          </button>
         </div>
       </form>
 
       <section className="flex flex-col rounded-xl border border-line bg-surface">
         <div className="flex items-center justify-between border-b border-line px-4 py-4 font-bold text-ink">
-           <span>لیست بدهکاری‌ها</span>
-           <span className="rounded bg-surface-2 px-3 py-1 text-xs text-ink-3">{formatNumber(visible.length)} مورد</span>
+          <span>لیست بدهکاری‌ها</span>
+          <span className="rounded bg-surface-2 px-3 py-1 text-xs text-ink-3">
+            {formatNumber(visible.length)} مورد
+          </span>
         </div>
 
         <div className="overflow-x-auto">
@@ -228,12 +290,12 @@ export default async function AdminDebtsPage({ searchParams }: { searchParams: a
             </tbody>
           </table>
         </div>
-        
+
         <footer className="flex items-center justify-between border-t border-line px-4 py-3">
           <span className="text-xs text-ink-3">نمایش {formatNumber(slice.length)} مورد</span>
-          <Pagination 
-            page={page} 
-            totalPages={totalPages} 
+          <Pagination
+            page={page}
+            totalPages={totalPages}
             hrefFor={(p) => {
               const sp = new URLSearchParams()
               if (query !== '') sp.set('q', query)
@@ -243,7 +305,7 @@ export default async function AdminDebtsPage({ searchParams }: { searchParams: a
               if (p > 1) sp.set('page', String(p))
               const qs = sp.toString()
               return qs === '' ? '/admin/debts' : `/admin/debts?${qs}`
-            }} 
+            }}
           />
         </footer>
       </section>

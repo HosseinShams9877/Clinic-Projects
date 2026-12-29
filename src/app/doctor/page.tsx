@@ -8,9 +8,16 @@
 import type { Metadata } from 'next'
 
 import { prisma, runInTenantReadScope } from '@/core/db'
-import { asLocalDate, formatNumber, isValidLocalDate, todayLocalDate, type LocalDate } from '@/core/localization'
+import {
+  asLocalDate,
+  formatNumber,
+  isValidLocalDate,
+  todayLocalDate,
+  type LocalDate,
+} from '@/core/localization'
 import { realClock } from '@/core/lib/clock'
-import { AppointmentStatus, CycleStatus, isMember } from '@/core/constants'
+import { AppointmentStatus, CycleStatus, Permission, isMember } from '@/core/constants'
+import { can } from '@/modules/roles-permissions'
 import { doctorDay, readBookingSettings } from '@/modules/appointments'
 import { doctorCycles } from '@/modules/cycles'
 import { Icon } from '@/core/components/icons'
@@ -31,32 +38,50 @@ const BASE_PATH = '/doctor'
 
 type PageSearchParams = Promise<{ readonly [key: string]: string | string[] | undefined }>
 
-export default async function DoctorHomePage({ searchParams }: { readonly searchParams: PageSearchParams }) {
+export default async function DoctorHomePage({
+  searchParams,
+}: {
+  readonly searchParams: PageSearchParams
+}) {
   const session = await requireStaffPanel('doctor')
   const params = await searchParams
   const localDate = dateFromParam(params.day)
 
   const data = await runInTenantReadScope(session.permissions, prisma(), async (tx) => {
     const [rows, options, settings, cycles] = await Promise.all([
-      doctorDay({
-        tx,
-        tenantId: session.tenantId,
-        doctorId: session.permissions.userId,
-        localDate,
-      }),
+      // Each part of the home is a permission's: with «برنامه‌ی خودم» taken away the
+      // day is empty, and with «چرخه‌های خودم» taken away the cycles count is not read.
+      can(session.permissions, Permission.ViewOwnSchedule)
+        ? doctorDay({
+            tx,
+            tenantId: session.tenantId,
+            doctorId: session.permissions.userId,
+            localDate,
+          })
+        : Promise.resolve([]),
       loadPopupOptions({ tx, ctx: session.permissions }),
       readBookingSettings(tx, session.tenantId),
-      doctorCycles({ tx, ctx: session.permissions }),
+      can(session.permissions, Permission.ViewOwnCycles)
+        ? doctorCycles({ tx, ctx: session.permissions })
+        : Promise.resolve([]),
     ])
     return { rows, options, settings, cycles }
   })
 
   const doctorName = doctorDisplayName(data.rows)
+  // The empty cells book only for someone who may: the clinic's «نوبت‌دهی توسط پزشک»
+  // switch for the doctor's own calendar, or «مدیریت نوبت‌ها» ticked for this person.
+  const writable =
+    can(session.permissions, Permission.ViewOwnSchedule) &&
+    (data.settings.doctorSelfBooking || can(session.permissions, Permission.ManageAppointments))
   const bookings = data.rows.filter((row) => !row.isSlotBlock)
   const doneToday = bookings.filter((row) => row.status === AppointmentStatus.Completed).length
   const activeCycles = data.cycles.filter(
-    (row) => isMember(CycleStatus, row.status) &&
-      (row.status === CycleStatus.Active || row.status === CycleStatus.Due || row.status === CycleStatus.AtRisk),
+    (row) =>
+      isMember(CycleStatus, row.status) &&
+      (row.status === CycleStatus.Active ||
+        row.status === CycleStatus.Due ||
+        row.status === CycleStatus.AtRisk),
   ).length
 
   return (
@@ -72,9 +97,24 @@ export default async function DoctorHomePage({ searchParams }: { readonly search
       </div>
 
       <div className="grid grid-cols-1 gap-3 panel:grid-cols-3">
-        <KpiTile label={DOCTOR_DASHBOARD.kpi.today} value={formatNumber(bookings.length)} icon="appointment" tone="bg-info-bg text-info" />
-        <KpiTile label={DOCTOR_DASHBOARD.kpi.doneSoFar} value={formatNumber(doneToday)} icon="confirm" tone="bg-ok-bg text-ok" />
-        <KpiTile label={DOCTOR_DASHBOARD.kpi.activeCycles} value={formatNumber(activeCycles)} icon="treatment" tone="bg-brand-50 text-brand" />
+        <KpiTile
+          label={DOCTOR_DASHBOARD.kpi.today}
+          value={formatNumber(bookings.length)}
+          icon="appointment"
+          tone="bg-info-bg text-info"
+        />
+        <KpiTile
+          label={DOCTOR_DASHBOARD.kpi.doneSoFar}
+          value={formatNumber(doneToday)}
+          icon="confirm"
+          tone="bg-ok-bg text-ok"
+        />
+        <KpiTile
+          label={DOCTOR_DASHBOARD.kpi.activeCycles}
+          value={formatNumber(activeCycles)}
+          icon="treatment"
+          tone="bg-brand-50 text-brand"
+        />
       </div>
 
       <section className="flex flex-col rounded-lg border border-line bg-surface">
@@ -94,7 +134,7 @@ export default async function DoctorHomePage({ searchParams }: { readonly search
             services={data.options.services}
             customers={data.options.customers}
             panel="doctor"
-            writable={true}
+            writable={writable}
           />
         </div>
       </section>

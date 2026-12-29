@@ -5,7 +5,7 @@
  * | Kind | Fires when |
  * |---|---|
  * | `BOOKING_CONFIRMATION` | an appointment is booked |
- * | `APPOINTMENT_REMINDER` | the day before the session |
+ * | `APPOINTMENT_REMINDER` | the clinic's reminder lead time before the session |
  * | `AFTERCARE` | a session's result is recorded |
  * | `NEXT_SESSION_REMINDER` | the cycle's next session is due |
  * | `BALANCE_REMINDER` | a balance passes its due date |
@@ -49,15 +49,9 @@ import {
   AppointmentStatus,
   AutomaticMessageKind,
   CycleStatus,
+  DEFAULT_REMINDER_LEAD_HOURS,
 } from '@/core/constants'
-import {
-  addLocalDays,
-  asLocalDate,
-  formatDate,
-  formatMoney,
-  fromUtcInstant,
-  todayLocalDate,
-} from '@/core/localization'
+import { asLocalDate, formatDate, formatMoney, fromUtcInstant } from '@/core/localization'
 import type { TransactionClient } from '@/core/db/scope'
 import { asBalance } from '@/modules/payments'
 import { effectiveDueInstant, readDebtSettings } from '@/modules/debts'
@@ -66,6 +60,9 @@ import type { AutomaticCandidate } from '../types'
 
 /** A day, as a millisecond range, so the lookbacks read as days and not as numbers. */
 const DAY_MS = 24 * 60 * 60 * 1000
+
+/** An hour, in milliseconds — the unit the reminder lead time is configured in. */
+const HOUR_MS = 60 * 60 * 1000
 
 /** How far back each trigger looks — the window a message is still meaningful in. */
 const LOOKBACK = {
@@ -148,23 +145,35 @@ async function bookingConfirmations(
   }))
 }
 
-/** `APPOINTMENT_REMINDER` — tomorrow's sessions, so a customer can plan the day. */
+/**
+ * `APPOINTMENT_REMINDER` — the sessions that start within the clinic's lead time.
+ *
+ * The lead time is the «یادآوری پیش از نوبت» value of the «نوبتدهی» tab
+ * (`appointmentSettings.reminderLeadHours`, three hours when the clinic never set
+ * it). A session is due its reminder from the moment it is that many hours away
+ * until it starts: `scheduledAt` in `(now, now + lead]`. The trigger used to report
+ * "tomorrow's sessions" whatever the setting said, which made the setting a number
+ * the product stored and never read.
+ *
+ * It reports the same session on every tick inside the window, and that is what a
+ * trigger is — a read of state. The dispatcher's ledger is what sends it once.
+ */
 async function appointmentReminders(
   tx: TransactionClient,
   tenantId: string,
   now: Date,
 ): Promise<readonly AutomaticCandidate[]> {
-  const tomorrow = addLocalDays(todayLocalDate(now), 1)
+  const leadHours = await readReminderLeadHours(tx, tenantId)
   const rows = withCustomer(
     await tx.appointment.findMany({
       where: {
         tenantId,
         isSlotBlock: false,
-        localDate: tomorrow,
+        scheduledAt: { gt: now, lte: new Date(now.getTime() + leadHours * HOUR_MS) },
         status: { in: [AppointmentStatus.Booked, AppointmentStatus.AwaitingArrival] },
       },
       select: { id: true, customerId: true, localDate: true, localTime: true },
-      orderBy: { localTime: 'asc' },
+      orderBy: { scheduledAt: 'asc' },
       take: 200,
     }),
   )
@@ -174,6 +183,34 @@ async function appointmentReminders(
     customerId: row.customerId,
     values: { date: formatLocalDate(row.localDate), time: row.localTime },
   }))
+}
+
+/**
+ * The clinic's reminder lead time in hours, or the shipped default.
+ *
+ * Read from the same JSON blob the «نوبتدهی» tab writes, by the tab's own rule: a
+ * positive whole number is the clinic's choice, and anything else — no row, an
+ * unparseable blob, zero, a string — is the default.
+ */
+export async function readReminderLeadHours(
+  tx: TransactionClient,
+  tenantId: string,
+): Promise<number> {
+  const row = await tx.tenantSettings.findUnique({
+    where: { tenantId },
+    select: { appointmentSettings: true },
+  })
+  if (row === null || row.appointmentSettings === null) return DEFAULT_REMINDER_LEAD_HOURS
+  try {
+    const parsed: unknown = JSON.parse(row.appointmentSettings) as unknown
+    if (parsed === null || typeof parsed !== 'object') return DEFAULT_REMINDER_LEAD_HOURS
+    const value: unknown = (parsed as Record<string, unknown>).reminderLeadHours
+    return typeof value === 'number' && Number.isInteger(value) && value >= 1
+      ? value
+      : DEFAULT_REMINDER_LEAD_HOURS
+  } catch {
+    return DEFAULT_REMINDER_LEAD_HOURS
+  }
 }
 
 /** `AFTERCARE` — the session the desk just closed, with the care text that follows. */

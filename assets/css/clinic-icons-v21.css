@@ -1,0 +1,145 @@
+/* Clinic V21 — shared UI controls, light line icons, RTL and keyboard friendly. */
+:root {
+  --ui-icon-ink: #54717d;
+  --ui-icon-active: #176b7c;
+  --ui-icon-quiet: #eaf2f5;
+  --ui-icon-focus: #4f91a8;
+  --ui-check-bg: #edf7f8;
+  --ui-check-stroke: #197b89;
+  --ui-control-border: #abbec6;
+  --ui-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2354717d' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E");
+  --ui-check-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23176b7c' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12 4.5 4.5L19 7'/%3E%3C/svg%3E");
+}
+.ui-icon { width: 18px; height: 18px; display: inline-block; flex: none; vertical-align: middle; }
+.ui-label-icon { display: inline-flex; align-items: center; gap: 6px; }
+.ui-label-icon .ui-icon { width: 16px; height: 16px; }
+button.ui-icon-button, button.ui-modal-close, button.v14-close, button.v17-remove {
+  display: inline-grid; place-items: center; flex: none;
+  width: 34px; min-width: 34px; height: 34px; min-height: 34px;
+  padding: 0; border: 1px solid transparent; border-radius: 9px;
+  background: transparent; box-shadow: none; color: var(--ui-icon-ink);
+  cursor: pointer; line-height: 1; transition: background-color .15s, color .15s, border-color .15s;
+}
+button.ui-icon-button:hover, button.ui-modal-close:hover, button.v14-close:hover {
+  background: var(--ui-icon-quiet); color: var(--ui-icon-active); border-color: transparent;
+}
+button.v17-remove { color: #a4494e; width: 30px; height: 30px; min-width: 30px; min-height: 30px; }
+button.v17-remove:hover { background: #fff0ef; color: #a1343c; }
+button.ui-icon-button:focus-visible, button.ui-modal-close:focus-visible, button.v14-close:focus-visible,
+button.v17-remove:focus-visible, .v17-picker button:focus-visible, .v7-cal-head button:focus-visible,
+.nav-head:focus-visible, .nav-sub a:focus-visible, .v17-choices button:focus-visible {
+  outline: 2px solid var(--ui-icon-focus); outline-offset: 2px;
+}
+.cx-modal .cx-modal-head button.ui-close, .modal button.ui-modal-close {
+  width: 36px; height: 36px; min-width: 36px; min-height: 36px; border-radius: 10px;
+}
+.cx-modal .cx-modal-head .ui-icon, .modal .ui-modal-close .ui-icon { width: 20px; height: 20px; }
+
+/* Search and selection. One quiet check, separated clear and unfold targets. */
+.v17-picker { gap: 1px; padding-inline: 7px 4px; border-color: #d5e1e6; }
+.v17-picker.confirmed::before {
+  content: ""; display: block; flex: 0 0 15px;
+  width: 15px; height: 15px; border-radius: 0;
+  background: var(--ui-check-image) center / 15px 15px no-repeat;
+  color: transparent; margin-inline-start: 3px; margin-inline-end: 1px;
+}
+.v17-picker:focus-within::before { background: var(--ui-check-image) center / 15px 15px no-repeat; }
+.v17-picker .v17-pick-input { padding-inline: 5px !important; font-weight: 500; }
+.v17-picker .v17-clear, .v17-picker .v17-open {
+  display: inline-grid; place-items: center; width: 29px; height: 29px;
+  min-width: 29px; padding: 0; border: 0; border-radius: 7px;
+  background: transparent; color: #637d87; line-height: 1; flex: none;
+}
+.v17-picker .v17-clear[hidden] { display: none !important; }
+.v17-picker .v17-clear .ui-icon, .v17-picker .v17-open .ui-icon { width: 16px; height: 16px; }
+.v17-picker .v17-open { margin-inline-start: 1px; }
+.v17-picker .v17-open .ui-icon { transition: transform .16s ease; }
+.v17-picker .v17-open[aria-expanded="true"] .ui-icon { transform: rotate(180deg); }
+.v17-picker .v17-clear:hover, .v17-picker .v17-open:hover { background: #eef4f6; color: #176b7c; }
+.v17-picker .v17-open[aria-expanded="true"] { background: #edf5f7; color: #176b7c; }
+.v17-dropdown { border-color: #dbe5e9; box-shadow: 0 10px 24px #1739491c; border-radius: 12px; padding: 5px; }
+.v17-choices button { border-radius: 7px; padding: 9px 10px; }
+.v17-choices button.selected { background: #edf7f8; color: #175b69; }
+.v17-choices button:hover { background: #f0f6f8; }
+.v17-choices i.ui-option-mark, .v17-choices .selected i.ui-option-mark {
+  width: 19px; height: 19px; border: none; background: transparent; color: var(--ui-check-stroke);
+  border-radius: 0; display: grid; place-items: center;
+}
+.v17-choices .ui-option-mark .ui-icon { width: 18px; height: 18px; }
+.v17-confirm { display: flex; align-items: center; justify-content: center; gap: 6px; font-weight: 650; border-radius: 8px; }
+.v17-confirm .ui-icon { width: 16px; height: 16px; }
+
+/* Native select controls keep the operating-system selection list. */
+select:not([multiple]):not([size]):not(.v17-native) {
+  appearance: none; -webkit-appearance: none;
+  background-image: var(--ui-chevron) !important;
+  background-repeat: no-repeat !important; background-size: 16px 16px !important;
+  background-position: left 10px center !important; padding-left: 31px !important;
+}
+select:dir(ltr):not([multiple]):not([size]):not(.v17-native) {
+  background-position: right 10px center !important; padding-right: 31px !important; padding-left: 10px !important;
+}
+select:disabled { cursor: not-allowed; opacity: .65; }
+
+/* Real checkbox and radio inputs remain interactive and keyboard accessible. */
+input[type=checkbox]:not(:where(.switch input, .v12-day-toggle input, .v13-area input)), input[type=radio]:not(:where(.switch input, .v12-day-toggle input, .v13-area input)) {
+  appearance: none; -webkit-appearance: none; box-sizing: border-box; display: inline-block;
+  width: 17px; height: 17px; min-width: 17px; min-height: 17px; padding: 0; margin-block: 0;
+  border: 1.3px solid var(--ui-control-border); background: #fff; border-radius: 5px;
+  vertical-align: middle; flex: none; cursor: pointer; transition: background-color .12s, border-color .12s;
+}
+input[type=checkbox]:not(:where(.switch input, .v12-day-toggle input, .v13-area input)):checked {
+  border-color: var(--ui-check-stroke); background: var(--ui-check-bg) var(--ui-check-image) center / 15px no-repeat;
+}
+input[type=checkbox]:not(:where(.switch input, .v12-day-toggle input, .v13-area input)):indeterminate {
+  border-color: var(--ui-check-stroke);
+  background: var(--ui-check-bg) linear-gradient(var(--ui-check-stroke),var(--ui-check-stroke)) center / 8px 2px no-repeat;
+}
+input[type=radio]:not(:where(.switch input, .v12-day-toggle input, .v13-area input)) { border-radius: 50%; }
+input[type=radio]:not(:where(.switch input, .v12-day-toggle input, .v13-area input)):checked {
+  border-color: var(--ui-check-stroke); background: radial-gradient(circle, var(--ui-check-stroke) 0 4px, #fff 4.5px);
+}
+input[type=checkbox]:not(:where(.switch input, .v12-day-toggle input, .v13-area input)):hover, input[type=radio]:not(:where(.switch input, .v12-day-toggle input, .v13-area input)):hover { border-color: var(--ui-check-stroke); }
+input[type=checkbox]:focus-visible, input[type=radio]:focus-visible { outline: 2px solid var(--ui-icon-focus); outline-offset: 3px; }
+input[type=checkbox]:disabled, input[type=radio]:disabled { opacity: .48; cursor: not-allowed; }
+
+/* Sidebar navigation: one chevron and a simple hierarchy rail. */
+.app .nav-head, .app .nav a { gap: 10px; }
+.app .nav-head > svg:not(.cv), .app .nav a > svg { width: 20px; height: 20px; stroke-width: 1.7; }
+.app .nav-head .cv, .app .nav-head .ui-icon.cv {
+  flex: 0 0 16px; width: 16px; height: 16px; opacity: .86;
+  color: inherit; stroke-width: 1.8; transition: transform .18s;
+}
+.app .nav-group.open > .nav-head .cv { transform: rotate(180deg); }
+.app .nav-sub { margin-inline-start: 17px; padding-inline-start: 9px; border-inline-start: 1px solid #dbe6eb; gap: 2px; }
+.app .nav-sub a { position: relative; padding-inline: 10px; border-radius: 7px; gap: 6px; }
+.app .nav-sub a .bullet { display: none; }
+.app .nav-sub a.active::before { content: ""; position: absolute; inset-inline-start: -10px; top: 7px; bottom: 7px; width: 2px; border-radius: 2px; background: #2a8096; }
+.app .nav-sub a.active { color: #185c70; font-weight: 650; background: #e8f3f7; }
+
+/* Calendars, expandable rows and booking progression use the same geometry. */
+.v7-cal-head button[data-prev], .v7-cal-head button[data-next] { display: grid; place-items: center; background: transparent; color: var(--ui-icon-ink); border-radius: 7px; }
+.v7-cal-head button[data-prev]:hover, .v7-cal-head button[data-next]:hover { background: #eaf2f5; color: var(--ui-icon-active); }
+.ui-expand-icon { display: inline-flex; align-items: center; color: var(--ui-icon-ink); }
+.ui-expand-icon .ui-icon { width: 16px; height: 16px; }
+.dr-bookcheck:not(.danger):not(.neutral)::before { content: ""; display: inline-block; vertical-align: middle; width: 16px; height: 16px; background: var(--ui-check-image) center / contain no-repeat; margin-inline-end: 5px; }
+.v12-checkmark { border-radius: 15px; color: #1b7e75; background: #e7f5f1; border: 1px solid #d8ebe5; }
+.v12-checkmark .ui-icon { width: 31px; height: 31px; }
+.v12-steps .is-done span { color: #1a776f; background: #e8f4f1; border-radius: 7px; }
+.v12-steps .is-done span .ui-icon { width: 16px; height: 16px; }
+.v15-timeline li.start .v15-dot { background: #e7f5f1; color: #197b70; border-color: #8fbfb4; }
+.v15-dot .ui-icon { width: 14px; height: 14px; }
+.chain i.ui-chain-mark { background: #e9f5f3; color: #1f7b72; border-radius: 6px; }
+.chain i.ui-chain-mark .ui-icon { width: 15px; height: 15px; }
+.v20-fin .v20-pages .ui-icon-button { min-width: 30px; height: 30px; min-height: 30px; }
+.v20-fin .v20-row-actions .ui-icon-button { width: 30px; min-width: 30px; height: 30px; min-height: 30px; padding: 0; }
+@media (pointer: coarse) {
+  .v17-picker .v17-clear, .v17-picker .v17-open { width: 34px; min-width: 34px; height: 34px; }
+  button.ui-modal-close, button.ui-icon-button.ui-close, button.v14-close { width: 40px; min-width: 40px; height: 40px; min-height: 40px; }
+}
+@media (forced-colors: active) {
+  input[type=checkbox]:not(:where(.switch input, .v12-day-toggle input, .v13-area input)), input[type=radio]:not(:where(.switch input, .v12-day-toggle input, .v13-area input)), select:not([multiple]):not([size]):not(.v17-native) { appearance: auto; background-image: none !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-icon-button, .v17-picker .v17-open .ui-icon, .app .nav-head .cv { transition: none; }
+}

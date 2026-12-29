@@ -10,6 +10,7 @@ import { NotFoundError } from '@/core/types'
 import { can, requirePermission } from '@/modules/roles-permissions'
 
 import type { CustomersMessageKey } from '../catalog'
+import { customerScope } from './scope'
 
 export interface ConsentFlags {
   readonly sms: boolean
@@ -179,7 +180,7 @@ export async function updateCustomerProfile(args: {
   }
 
   const firstName = args.firstName?.trim() ?? row.firstName
-  const lastName = args.lastName === undefined ? row.lastName : (args.lastName?.trim() || null)
+  const lastName = args.lastName === undefined ? row.lastName : args.lastName?.trim() || null
   const searchName = `${firstName} ${lastName ?? ''}`.trim()
 
   await args.tx.customer.update({
@@ -188,10 +189,10 @@ export async function updateCustomerProfile(args: {
       firstName,
       lastName,
       searchName,
-      birthDate: args.birthDate === undefined ? undefined : (args.birthDate || null),
-      residenceArea: args.residenceArea === undefined ? undefined : (args.residenceArea || null),
-      medicalHistory: args.medicalHistory === undefined ? undefined : (args.medicalHistory || null),
-      sensitivities: args.sensitivities === undefined ? undefined : (args.sensitivities || null),
+      birthDate: args.birthDate === undefined ? undefined : args.birthDate || null,
+      residenceArea: args.residenceArea === undefined ? undefined : args.residenceArea || null,
+      medicalHistory: args.medicalHistory === undefined ? undefined : args.medicalHistory || null,
+      sensitivities: args.sensitivities === undefined ? undefined : args.sensitivities || null,
     },
   })
 }
@@ -199,17 +200,6 @@ export async function updateCustomerProfile(args: {
 function requireCustomerRead(ctx: TenantContext): void {
   if (can(ctx, 'view_all_customers')) return
   requirePermission(ctx, 'view_own_customer_records')
-}
-
-function customerScope(ctx: TenantContext, customerId: string): {
-  readonly id: string
-  readonly tenantId: string
-  readonly primaryDoctorId?: string
-} {
-  if (can(ctx, 'view_all_customers')) {
-    return { id: customerId, tenantId: ctx.tenantId }
-  }
-  return { id: customerId, tenantId: ctx.tenantId, primaryDoctorId: ctx.userId }
 }
 
 function notFound(customerId: string): NotFoundError {

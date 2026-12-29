@@ -35,12 +35,9 @@
 import type { TenantContext } from '@/core/tenant'
 import type { TransactionClient } from '@/core/db/scope'
 
-import {
-  listServices,
-  type ServiceRow,
-} from '@/modules/services'
-import { listStaff } from '@/modules/staff'
-import { Role } from '@/core/constants'
+import { listServices, type ServiceRow } from '@/modules/services'
+import { Permission, Role } from '@/core/constants'
+import { requirePermission } from '@/modules/roles-permissions'
 
 /** One doctor the assignment checkboxes offer. */
 export interface ServiceDoctorOption {
@@ -90,7 +87,10 @@ export async function loadServicesCatalogue(args: {
     listServices({ tx: args.tx, ctx: args.ctx, category: args.category, includeInactive: true }),
     args.tx.serviceDoctor.findMany({
       where: { tenantId: args.ctx.tenantId },
-      select: { serviceId: true, doctor: { select: { id: true, firstName: true, lastName: true } } },
+      select: {
+        serviceId: true,
+        doctor: { select: { id: true, firstName: true, lastName: true } },
+      },
     }),
     loadDoctorOptions(args.tx, args.ctx),
   ])
@@ -123,19 +123,24 @@ export async function loadServicesCatalogue(args: {
 /**
  * The tenant's own doctors, as the assignment checkboxes offer them.
  *
- * `listStaff` is the `staff` module's own read and returns the membership's person,
- * which is the id the column stores; the filter to doctors is here because the
- * catalogue's question — «پزشکان مجاز» — is this surface's and not the staff list's.
+ * Read from the memberships directly and not through the staff module's
+ * `listStaff`: that read is the staff page's and asks for `manage_users`, and the
+ * catalogue is open to whoever holds `manage_services` — a secretary given the
+ * services page is not thereby given the staff list. What comes back is only what
+ * the checkboxes show: each working doctor's id and name.
  */
 export async function loadDoctorOptions(
   tx: TransactionClient,
   ctx: TenantContext,
 ): Promise<readonly ServiceDoctorOption[]> {
-  const staff = await listStaff({ tx, ctx })
-  return staff
-    .filter((row) => row.role === Role.Doctor && row.isActive)
-    .map((row) => ({
-      value: row.userId,
-      label: [row.user.firstName, row.user.lastName].filter(Boolean).join(' '),
-    }))
+  requirePermission(ctx, Permission.ManageServices)
+  const rows = await tx.membership.findMany({
+    where: { tenantId: ctx.tenantId, role: Role.Doctor, isActive: true },
+    orderBy: { user: { firstName: 'asc' } },
+    select: { userId: true, user: { select: { firstName: true, lastName: true } } },
+  })
+  return rows.map((row) => ({
+    value: row.userId,
+    label: [row.user.firstName, row.user.lastName].filter(Boolean).join(' '),
+  }))
 }

@@ -132,6 +132,10 @@ export function BookingDialog(props: BookingDialogProps) {
   const [pending, setPending] = useState(false)
   const [confirmShorten, setConfirmShorten] = useState(false)
   const [remoteSlots, setRemoteSlots] = useState<readonly string[] | null>(null)
+  // The doctor, day and service the last server answer was computed for. An answer
+  // is used only while it still matches the form, so a slower reply for an earlier
+  // choice never overwrites the list of the current one.
+  const [remoteFor, setRemoteFor] = useState('')
   const titleId = useId()
 
   const firstStep: Step = props.continueCycle === undefined ? 1 : 2
@@ -141,17 +145,29 @@ export function BookingDialog(props: BookingDialogProps) {
   useEffect(() => {
     if (!open) return
     if (values.doctorId === '') return
+    // The page's own map is exact only while no service is chosen: it is cut to one
+    // step per time. Once the form holds a service, the server is asked for the times
+    // that fit the service's whole length, which is what the booking will be held to.
     if (
       props.freeSlotsByDoctorId !== undefined &&
       values.localDate === props.localDate &&
-      !inCycle
+      !inCycle &&
+      values.serviceId === ''
     ) {
       return
     }
     let alive = true
-    void loadFreeSlotsAction(props.panel, values.doctorId, values.localDate).then((outcome) => {
+    const askedFor = slotRequestKey(values.doctorId, values.localDate, values.serviceId)
+    void loadFreeSlotsAction(
+      props.panel,
+      values.doctorId,
+      values.localDate,
+      undefined,
+      values.serviceId === '' ? undefined : values.serviceId,
+    ).then((outcome) => {
       if (!alive) return
       setRemoteSlots(outcome.ok ? outcome.slots : [])
+      setRemoteFor(askedFor)
     })
     return () => {
       alive = false
@@ -163,6 +179,7 @@ export function BookingDialog(props: BookingDialogProps) {
     props.localDate,
     values.doctorId,
     values.localDate,
+    values.serviceId,
     inCycle,
   ])
 
@@ -191,7 +208,11 @@ export function BookingDialog(props: BookingDialogProps) {
   const weekdays = offeredWeekdaysOf(props)
   const doctorChoices = doctorsForChosenService(props, values.serviceId)
   const lockedSlot = props.lockedSlot ?? null
-  const freeSlots = freeSlotsFor(props, values.doctorId, values.localDate, remoteSlots, inCycle)
+  const currentRemote =
+    remoteFor === slotRequestKey(values.doctorId, values.localDate, values.serviceId)
+      ? remoteSlots
+      : null
+  const freeSlots = freeSlotsFor(props, values.doctorId, values.localDate, currentRemote, inCycle)
 
   async function submit() {
     const gate = wholeFormError(values, props)
@@ -602,12 +623,20 @@ function freeSlotsFor(
   inCycle: boolean,
 ): readonly string[] | null {
   if (doctorId === '') return []
+  // The server's answer for exactly this doctor, day and service wins: it is cut to
+  // the service's own length. Until it arrives the page's own map is shown.
+  if (remoteSlots !== null) return remoteSlots
   if (!inCycle && props.freeSlotsByDoctorId !== undefined) {
     if (localDate === props.localDate || props.lockedSlot !== undefined) {
       return props.freeSlotsByDoctorId[doctorId] ?? []
     }
   }
-  return remoteSlots
+  return null
+}
+
+/** The key one free-slot request is made for, so a stale answer can be told apart. */
+function slotRequestKey(doctorId: string, localDate: string, serviceId: string): string {
+  return `${doctorId}|${localDate}|${serviceId}`
 }
 
 function stepNames(): readonly string[] {

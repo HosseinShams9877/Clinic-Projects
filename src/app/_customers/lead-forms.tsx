@@ -46,11 +46,9 @@ import {
   type ActionResult,
   type LeadInput,
 } from './actions'
+import { useStaffPanel } from '@/app/_shell/use-panel'
 import { ACQUISITION_SOURCE_LABELS } from '@/modules/customers'
 import { AcquisitionSource } from '@/core/constants'
-
-/** The panel the desk's three writers resolve, which is the caller's own. */
-const PANEL = 'reception' as const
 
 /** The sources the lead form's select offers, from the module's own closed set. */
 const SOURCE_OPTIONS = Object.keys(AcquisitionSource).map((key) => ({
@@ -68,6 +66,7 @@ const SOURCE_OPTIONS = Object.keys(AcquisitionSource).map((key) => ({
  * that as information rather than as a refusal.
  */
 export function NewLeadDialog() {
+  const PANEL = useStaffPanel()
   const [open, setOpen] = useState(false)
   const [pending, startTransition] = useTransition()
   const [answer, setAnswer] = useState<FormAnswer | null>(null)
@@ -188,6 +187,7 @@ export interface LeadRowActionsProps {
  * answer rather than a button the desk taps and reads a sentence about.
  */
 export function LeadRowActions({ leadId, status }: LeadRowActionsProps) {
+  const PANEL = useStaffPanel()
   const [pending, startTransition] = useTransition()
   const [answer, setAnswer] = useState<FormAnswer | null>(null)
   const [askingLost, setAskingLost] = useState(false)
@@ -224,7 +224,7 @@ export function LeadRowActions({ leadId, status }: LeadRowActionsProps) {
         >
           {LEADS_PAGE.actions.followUp}
         </Button>
-        <Link href={`/reception/appointments`} label={LEADS_PAGE.actions.book} icon="appointment" />
+        <Link href={`/${PANEL}/appointments`} label={LEADS_PAGE.actions.book} icon="appointment" />
 
         {askingLost ? (
           <span className="flex items-center gap-2">
@@ -233,7 +233,10 @@ export function LeadRowActions({ leadId, status }: LeadRowActionsProps) {
               variant="danger"
               loading={pending}
               onClick={() =>
-                run(() => markLeadLostAction(PANEL, leadId), () => setAskingLost(false))
+                run(
+                  () => markLeadLostAction(PANEL, leadId),
+                  () => setAskingLost(false),
+                )
               }
             >
               {LEADS_PAGE.actions.lostConfirmYes}
@@ -294,9 +297,7 @@ export function LeadRowActions({ leadId, status }: LeadRowActionsProps) {
         </div>
       ) : null}
 
-      {askingLost ? (
-        <p className="text-xs text-ink-2">{LEADS_PAGE.actions.lostConfirm}</p>
-      ) : null}
+      {askingLost ? <p className="text-xs text-ink-2">{LEADS_PAGE.actions.lostConfirm}</p> : null}
 
       <FormAnswer answer={answer} />
     </div>
@@ -374,7 +375,9 @@ function Link({
 /** One field's value from a submitted form, or '' when the field was absent. */
 function asFormString(form: HTMLFormElement, name: string): string {
   const value = form.elements.namedItem(name)
-  return value instanceof HTMLInputElement || value instanceof HTMLTextAreaElement ? value.value : ''
+  return value instanceof HTMLInputElement || value instanceof HTMLTextAreaElement
+    ? value.value
+    : ''
 }
 
 /** Swallows a click so the backdrop does not close on a click inside the panel. */

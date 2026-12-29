@@ -5,10 +5,11 @@ import { useRouter } from 'next/navigation'
 
 import { Button } from '@/core/components/button'
 import { Icon } from '@/core/components/icons'
-import { AppointmentStatus } from '@/core/constants'
+import { AppointmentStatus, Permission } from '@/core/constants'
 import { canTransition } from '@/modules/appointments'
 
 import { APPOINTMENTS_PAGE } from '@/app/catalog'
+import { useCan } from '@/app/_shell/capabilities'
 import { CANCEL_CONFIRM } from './catalog'
 import { EditDialog, type DoctorOption } from './edit-dialog'
 import type { ServiceOption } from './booking-dialog'
@@ -65,11 +66,13 @@ export function RowActions({
   const [pending, startTransition] = useTransition()
   const [message, setMessage] = useState<string | null>(null)
   const [confirmingCancel, setConfirmingCancel] = useState(false)
+  // What the person may do decides the buttons, not the panel they are in: a doctor
+  // given either permission gets the desk's buttons, and a secretary who lost one
+  // stops seeing the buttons the server would refuse.
+  const mayManage = useCan(Permission.ManageAppointments)
+  const mayResult = useCan(Permission.RecordAppointmentResult)
 
-  function run(
-    action: (panel: ActionPanel, id: string) => Promise<ActionResult>,
-    label: string,
-  ) {
+  function run(action: (panel: ActionPanel, id: string) => Promise<ActionResult>, label: string) {
     startTransition(async () => {
       const outcome = await action(panel, appointmentId)
       if (outcome.ok) {
@@ -93,9 +96,13 @@ export function RowActions({
   }
 
   // 🛑 شرط ویژه پنل دکتر: فقط دکمه تایید
-  if (panel === 'doctor') {
-    const canApprove = !isSlotBlock && !isDoctorApproved && status !== AppointmentStatus.Cancelled
-    
+  const canApprove =
+    panel === 'doctor' &&
+    !isSlotBlock &&
+    !isDoctorApproved &&
+    status !== AppointmentStatus.Cancelled
+
+  if (panel === 'doctor' && !mayManage && !mayResult) {
     if (!canApprove) return null
 
     return (
@@ -115,26 +122,37 @@ export function RowActions({
 
   // 🟢 برای ادمین و منشی
   const canArriveAsBooking =
-    !isSlotBlock && canTransition(status as AppointmentStatus, AppointmentStatus.Arrived)
+    mayResult &&
+    !isSlotBlock &&
+    canTransition(status as AppointmentStatus, AppointmentStatus.Arrived)
   // The relation is the whole answer here: `ARRIVED → COMPLETED` is the desk's result,
   // and `RESULT_NOT_RECORDED → COMPLETED` is the alarm's own close — the arrival was
   // recorded and the result was not, so the row offers the result dialog rather than
   // asking the desk to re-mark an arrival it already recorded. `BOOKED` completes only
   // as a slot block, and `!isSlotBlock` keeps that case on the block's own button.
   const canCompleteAsBooking =
-    !isSlotBlock && canTransition(status as AppointmentStatus, AppointmentStatus.Completed)
+    mayResult &&
+    !isSlotBlock &&
+    canTransition(status as AppointmentStatus, AppointmentStatus.Completed)
   const canNoShow =
-    !isSlotBlock && canTransition(status as AppointmentStatus, AppointmentStatus.NoShow)
-  const canCancel = canTransition(status as AppointmentStatus, AppointmentStatus.Cancelled)
+    mayResult &&
+    !isSlotBlock &&
+    canTransition(status as AppointmentStatus, AppointmentStatus.NoShow)
+  const canCancel =
+    mayManage && canTransition(status as AppointmentStatus, AppointmentStatus.Cancelled)
   const canCloseBlock =
-    isSlotBlock && canTransition(status as AppointmentStatus, AppointmentStatus.Completed)
+    mayResult &&
+    isSlotBlock &&
+    canTransition(status as AppointmentStatus, AppointmentStatus.Completed)
   const canEdit =
+    mayManage &&
     edit !== undefined &&
     !edit.isSlotBlock &&
     edit.serviceId !== null &&
     (canArriveAsBooking || canCancel)
 
   if (
+    !canApprove &&
     !canArriveAsBooking &&
     !canCompleteAsBooking &&
     !canNoShow &&
@@ -148,6 +166,17 @@ export function RowActions({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap gap-1">
+        {canApprove ? (
+          <Button
+            size="small"
+            variant="neutral"
+            leadingIcon="confirm"
+            loading={pending}
+            onClick={handleApprove}
+          >
+            {APPOINTMENTS_PAGE.controls.approve}
+          </Button>
+        ) : null}
         {canArriveAsBooking ? (
           <Button
             size="small"
@@ -159,7 +188,7 @@ export function RowActions({
             {APPOINTMENTS_PAGE.controls.arrived}
           </Button>
         ) : null}
-        
+
         {canCloseBlock ? (
           <ResultDialog
             panel={panel}
@@ -182,7 +211,7 @@ export function RowActions({
             alreadyPaid={alreadyPaid ?? 0n}
           />
         ) : null}
-        
+
         {canNoShow ? (
           <ActionButton
             label={APPOINTMENTS_PAGE.controls.noShow}
@@ -191,7 +220,7 @@ export function RowActions({
             onClick={() => run(markNoShowAction, 'markNoShowAction')}
           />
         ) : null}
-        
+
         {canEdit && edit !== undefined ? (
           <EditDialog
             appointmentId={appointmentId}
@@ -209,7 +238,7 @@ export function RowActions({
             }}
           />
         ) : null}
-        
+
         {canCancel ? (
           <ActionButton
             label={APPOINTMENTS_PAGE.controls.cancel}

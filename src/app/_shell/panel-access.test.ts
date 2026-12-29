@@ -34,7 +34,7 @@ import { generateKeyPairSync, sign } from 'node:crypto'
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { CustomerLifecycle, Permission, Role } from '@/core/constants'
+import { CustomerLifecycle, Permission, PERMISSIONS, Role } from '@/core/constants'
 import { asClinicId, asTenantId, asUserId, type TenantId, type UserId } from '@/core/types'
 import type { TenantContext } from '@/core/tenant'
 import { hashToken } from '@/core/db/context'
@@ -47,6 +47,7 @@ import { quickSearchCustomersAction } from '@/app/_shell/actions'
 import LicensePage from '@/app/license/page'
 
 import {
+  requirePanelPermission,
   requireStaffPanel,
   resolveAnyStaffPanel,
   resolveCustomerPanel,
@@ -98,7 +99,9 @@ vi.mock('next/headers', () => ({
 vi.mock('next/server', () => ({ connection: async () => undefined }))
 
 vi.mock('next/navigation', () => ({
-  notFound: () => { throw new Error('not found') },
+  notFound: () => {
+    throw new Error('not found')
+  },
   redirect: (path: string) => {
     redirectRef.path = path
     throw new Error(`redirected:${path}`)
@@ -156,7 +159,10 @@ beforeEach(async () => {
 async function seedSession(args: {
   readonly role: Role
   readonly token: string
-  readonly overrides?: { readonly granted: readonly Permission[]; readonly revoked: readonly Permission[] }
+  readonly overrides?: {
+    readonly granted: readonly Permission[]
+    readonly revoked: readonly Permission[]
+  }
   readonly expiresAt?: Date
 }): Promise<void> {
   await unscoped.user.create({
@@ -197,7 +203,10 @@ async function seedSession(args: {
 /** A permission context the case chooses, so navigation and `can` see what the case means. */
 function contextFor(
   role: Role,
-  overrides: { readonly granted: readonly Permission[]; readonly revoked: readonly Permission[] } = {
+  overrides: {
+    readonly granted: readonly Permission[]
+    readonly revoked: readonly Permission[]
+  } = {
     granted: [],
     revoked: [],
   },
@@ -218,8 +227,8 @@ function hrefsOf(items: readonly NavItem[]): readonly string[] {
   )
 }
 
-describe("resolveStaffPanel — the door reads the role, and not the permissions", () => {
-  it("resolves a manager under admin and builds the context the navigation reads", async () => {
+describe('resolveStaffPanel — the door reads the role, and not the permissions', () => {
+  it('resolves a manager under admin and builds the context the navigation reads', async () => {
     await seedSession({ role: Role.Manager, token: MANAGER_TOKEN })
 
     const session = await resolveStaffPanel('admin')
@@ -276,7 +285,7 @@ describe("resolveStaffPanel — the door reads the role, and not the permissions
     expect(can(session.permissions, Permission.ViewAllSchedules)).toBe(true)
   })
 
-  it("redirects to the staff login when the request carries no session it can use", async () => {
+  it('redirects to the staff login when the request carries no session it can use', async () => {
     // No cookie at all — the desk's shared machine, closed tab, any reason.
     cookieRef.token = null
     await expect(requireStaffPanel('admin')).rejects.toThrow('redirected:/login')
@@ -300,6 +309,33 @@ describe("resolveStaffPanel — the door reads the role, and not the permissions
 })
 
 describe("staffNavigation — the routes a person's permissions admit", () => {
+  it('leaves every assistant out of the menu while AI_ENABLED is off, and nothing else', async () => {
+    const assistants = [
+      '/admin/assistant',
+      '/admin/chatbox',
+      '/reception/assistant',
+      '/reception/chatbox',
+      '/doctor/chatbox',
+    ]
+    const all = { granted: [...PERMISSIONS], revoked: [] }
+    for (const [panel, role] of [
+      ['admin', Role.Manager],
+      ['reception', Role.Secretary],
+      ['doctor', Role.Doctor],
+    ] as const) {
+      const ctx = contextFor(role, all)
+      const on = hrefsOf(staffNavigation(panel, ctx))
+      const off = hrefsOf(staffNavigation(panel, ctx, { ai: false }))
+      const dropped = on.filter((href) => !off.includes(href))
+
+      expect(dropped.length).toBeGreaterThan(0)
+      expect(dropped.every((href) => assistants.includes(href))).toBe(true)
+      expect(off.some((href) => assistants.includes(href))).toBe(false)
+      // Leaving the option out is the variable not being set: everything is shown.
+      expect(hrefsOf(staffNavigation(panel, ctx, {}))).toEqual(on)
+    }
+  })
+
   it("offers a doctor the doctor's own three destinations and no accounting at all", async () => {
     const nav = staffNavigation('doctor', contextFor(Role.Doctor))
     expect(hrefsOf(nav)).toEqual(['/doctor', '/doctor/customers', '/doctor/cycles'])
@@ -311,7 +347,7 @@ describe("staffNavigation — the routes a person's permissions admit", () => {
     expect(nav.some((item) => item.children !== undefined)).toBe(false)
   })
 
-  it("keeps the un-gated home and reports on an admin navigation that offers the doctor nothing else", async () => {
+  it('keeps the un-gated home and reports on an admin navigation that offers the doctor nothing else', async () => {
     // The doctor's own panel aside: through the admin navigation the doctor sees
     // only the two items that carry no permission — home and /admin/reports.
     // Everything else the admin shell names gates on a permission the doctor's
@@ -339,6 +375,7 @@ describe("staffNavigation — the routes a person's permissions admit", () => {
     // the grant does *not* do is open any other admin item nor the door itself.
     expect(hrefsOf(staffNavigation('admin', ctx))).toEqual([
       '/admin',
+      '/admin/assistant',
       '/admin/debts',
       '/admin/installments',
       '/admin/financial-reports',
@@ -350,36 +387,41 @@ describe("staffNavigation — the routes a person's permissions admit", () => {
     expect(hrefsOf(staffNavigation('doctor', revoked))).not.toContain('/doctor/debts')
   })
 
-  it("offers a secretary the desk's eight destinations and withholds campaigns, the column's edge", async () => {
-    // The secretary's column is positions ۱–۱۲: the desk, appointments, the
-    // accounting group, cycles, leads and all customers all hold, but
+  it("offers a secretary the desk's ten destinations and withholds campaigns, the column's edge", async () => {
+    // The secretary's column is positions ۱–۱۲: the desk, its assistant, appointments,
+    // the accounting group, cycles, the chat box, leads and all customers all hold, but
     // `manage_campaigns` is position ۱۳ and the campaigns item is gone.
     const nav = staffNavigation('reception', contextFor(Role.Secretary))
     expect(hrefsOf(nav)).toEqual([
       '/reception/desk',
+      '/reception/assistant',
       '/reception/appointments',
       '/reception/debts',
       '/reception/installments',
       '/reception/financial-reports',
       '/reception/cycles',
+      '/reception/chatbox',
       '/reception/leads',
       '/reception/customers',
     ])
     expect(hrefsOf(nav)).not.toContain('/reception/campaigns')
 
     // Through the admin navigation the same secretary is a near-complete reader:
-    // her column holds six of the items the admin shell gates on, and the four it
+    // her column holds eight of the items the admin shell gates on, and the four it
     // does not — campaigns, services, staff, settings, positions ۱۳–۱۶ — are the
     // ones missing. The navigation admits by permission and not by panel, which is
     // the difference between this and the door `resolveStaffPanel` keeps.
     expect(hrefsOf(staffNavigation('admin', contextFor(Role.Secretary)))).toEqual([
       '/admin',
+      '/admin/assistant',
       '/admin/appointments',
       '/admin/customers',
       '/admin/debts',
       '/admin/installments',
       '/admin/financial-reports',
       '/admin/cycles',
+      '/admin/leads',
+      '/admin/chatbox',
       '/admin/reports',
     ])
   })
@@ -388,6 +430,7 @@ describe("staffNavigation — the routes a person's permissions admit", () => {
     const nav = staffNavigation('admin', contextFor(Role.Manager))
     expect(hrefsOf(nav)).toEqual([
       '/admin',
+      '/admin/assistant',
       '/admin/appointments',
       '/admin/customers',
       '/admin/debts',
@@ -395,14 +438,161 @@ describe("staffNavigation — the routes a person's permissions admit", () => {
       '/admin/financial-reports',
       '/admin/cycles',
       '/admin/campaigns',
+      '/admin/leads',
       '/admin/services',
       '/admin/staff',
+      '/admin/chatbox',
       '/admin/reports',
       '/admin/settings',
     ])
     // The navigation is pure: it builds a fresh array per call, so filtering for
     // one reader cannot leak into another.
     expect(staffNavigation('doctor', contextFor(Role.Doctor))).toHaveLength(3)
+  })
+})
+
+describe('a permission ticked for a role opens its page in that role’s own panel', () => {
+  const ALL = Object.values(Permission)
+
+  it('gives a doctor an entry for every permission the manager can tick', () => {
+    const nav = staffNavigation('doctor', contextFor(Role.Doctor, { granted: ALL, revoked: [] }))
+    expect(hrefsOf(nav)).toEqual([
+      '/doctor',
+      '/doctor/appointments',
+      '/doctor/customers',
+      '/doctor/cycles',
+      '/doctor/debts',
+      '/doctor/installments',
+      '/doctor/financial-reports',
+      '/doctor/campaigns',
+      '/doctor/leads',
+      '/doctor/services',
+      '/doctor/staff',
+      '/doctor/settings',
+      '/doctor/chatbox',
+    ])
+  })
+
+  it.each([
+    [Permission.ViewAllSchedules, '/doctor/appointments'],
+    [Permission.ManageAppointments, '/doctor/appointments'],
+    [Permission.ViewAllCustomers, '/doctor/customers'],
+    [Permission.ActOnCycles, '/doctor/cycles'],
+    [Permission.ManageLeads, '/doctor/leads'],
+    [Permission.ManageLeads, '/doctor/chatbox'],
+    [Permission.ManageCampaigns, '/doctor/campaigns'],
+    [Permission.ManageServices, '/doctor/services'],
+    [Permission.ManageUsers, '/doctor/staff'],
+    [Permission.ManageClinicSettings, '/doctor/settings'],
+  ])('a doctor with only %s gets %s, and loses it when the tick is removed', (permission, href) => {
+    // Everything the role holds by default is taken away, so the entry is there
+    // because of this one tick and for no other reason.
+    const revoked = [
+      Permission.ViewOwnSchedule,
+      Permission.ViewOwnCustomerRecords,
+      Permission.ViewOwnCycles,
+    ]
+    const withIt = contextFor(Role.Doctor, { granted: [permission], revoked })
+    expect(hrefsOf(staffNavigation('doctor', withIt))).toContain(href)
+    const without = contextFor(Role.Doctor, { granted: [], revoked })
+    expect(hrefsOf(staffNavigation('doctor', without))).toEqual(['/doctor'])
+  })
+
+  it('gives a secretary services, staff and settings, with the chat box still third from the end', () => {
+    const ctx = contextFor(Role.Secretary, {
+      granted: [
+        Permission.ManageCampaigns,
+        Permission.ManageServices,
+        Permission.ManageUsers,
+        Permission.ManageClinicSettings,
+      ],
+      revoked: [],
+    })
+    const hrefs = hrefsOf(staffNavigation('reception', ctx))
+    expect(hrefs.slice(-7)).toEqual([
+      '/reception/campaigns',
+      '/reception/services',
+      '/reception/staff',
+      '/reception/settings',
+      '/reception/chatbox',
+      '/reception/leads',
+      '/reception/customers',
+    ])
+  })
+
+  it('takes an entry away with the tick, for every gated page of the desk', () => {
+    const gates: readonly (readonly [Permission, readonly string[]])[] = [
+      [Permission.ManageAppointments, ['/reception/assistant']],
+      [
+        Permission.ViewDebts,
+        ['/reception/debts', '/reception/installments', '/reception/financial-reports'],
+      ],
+      [Permission.ActOnCycles, ['/reception/cycles']],
+      [Permission.ManageLeads, ['/reception/chatbox', '/reception/leads']],
+      [Permission.ViewAllCustomers, ['/reception/customers']],
+    ]
+    for (const [permission, hrefs] of gates) {
+      const ctx = contextFor(Role.Secretary, { granted: [], revoked: [permission] })
+      const left = hrefsOf(staffNavigation('reception', ctx))
+      for (const href of hrefs) expect(left).not.toContain(href)
+    }
+  })
+
+  it('keeps the appointments grid while either of its two permissions is held', () => {
+    // The grid is read with «برنامه‌ی همه» and written with «ثبت و جابه‌جایی نوبت»:
+    // losing one leaves the page, with the buttons the other one allows.
+    const reads = contextFor(Role.Secretary, {
+      granted: [],
+      revoked: [Permission.ManageAppointments],
+    })
+    expect(hrefsOf(staffNavigation('reception', reads))).toContain('/reception/appointments')
+
+    const neither = contextFor(Role.Secretary, {
+      granted: [],
+      revoked: [Permission.ManageAppointments, Permission.ViewAllSchedules],
+    })
+    expect(hrefsOf(staffNavigation('reception', neither))).not.toContain('/reception/appointments')
+  })
+})
+
+describe('requirePanelPermission — a hidden page is also a closed page', () => {
+  it('opens the page for a person who holds the permission', async () => {
+    await seedSession({ role: Role.Secretary, token: SECRETARY_TOKEN })
+    const session = await requirePanelPermission('reception', Permission.ManageLeads)
+    expect(session.role).toBe(Role.Secretary)
+  })
+
+  it('sends a person without it to their panel’s home, and a granted one through', async () => {
+    await seedSession({ role: Role.Secretary, token: SECRETARY_TOKEN })
+    await expect(requirePanelPermission('reception', Permission.ManageServices)).rejects.toThrow(
+      'redirected:/reception',
+    )
+  })
+
+  it('opens a page any one of several permissions opens', async () => {
+    await seedSession({
+      role: Role.Doctor,
+      token: DOCTOR_TOKEN,
+      overrides: { granted: [Permission.ManageAppointments], revoked: [] },
+    })
+    await expect(
+      requirePanelPermission('doctor', Permission.ViewAllSchedules, Permission.ManageAppointments),
+    ).resolves.toMatchObject({ role: Role.Doctor })
+    await expect(requirePanelPermission('doctor', Permission.ManageUsers)).rejects.toThrow(
+      'redirected:/doctor',
+    )
+  })
+
+  it('closes a page the moment the tick is taken away, with no new login', async () => {
+    await seedSession({ role: Role.Secretary, token: SECRETARY_TOKEN })
+    await requirePanelPermission('reception', Permission.ViewDebts)
+    await unscoped.membership.updateMany({
+      where: { userId: USER_ID },
+      data: { overrides: JSON.stringify({ granted: [], revoked: [Permission.ViewDebts] }) },
+    })
+    await expect(requirePanelPermission('reception', Permission.ViewDebts)).rejects.toThrow(
+      'redirected:/reception',
+    )
   })
 })
 
@@ -434,7 +624,10 @@ describe('optional license at the staff request boundary', () => {
     const payload = `v1.${term}`
     const signature = sign(null, Buffer.from(payload), privateKey).toString('base64url')
     vi.stubEnv('CLINIC_LICENSE', `${payload}.${signature}`)
-    vi.stubEnv('CLINIC_LICENSE_PUBLIC_KEY', publicKey.export({ type: 'spki', format: 'der' }).toString('base64url'))
+    vi.stubEnv(
+      'CLINIC_LICENSE_PUBLIC_KEY',
+      publicKey.export({ type: 'spki', format: 'der' }).toString('base64url'),
+    )
   }
 
   it('keeps authentication and tenant resolution in place and reopens the same session after renewal', async () => {
@@ -458,11 +651,17 @@ describe('optional license at the staff request boundary', () => {
     await seedSession({ role: Role.Doctor, token: DOCTOR_TOKEN })
     installLicense('2026-10-06T10:00:00Z')
 
-    await expect(quickSearchCustomersAction('doctor', 'search')).rejects.toMatchObject({ status: 'expired' })
-    await expect(approveAppointmentAction('appointment')).rejects.toMatchObject({ status: 'expired' })
+    await expect(quickSearchCustomersAction('doctor', 'search')).rejects.toMatchObject({
+      status: 'expired',
+    })
+    await expect(approveAppointmentAction('appointment')).rejects.toMatchObject({
+      status: 'expired',
+    })
 
     vi.stubEnv('CLINIC_LICENSE', 'invalid')
-    await expect(quickSearchCustomersAction('doctor', 'search')).rejects.toMatchObject({ status: 'invalid' })
+    await expect(quickSearchCustomersAction('doctor', 'search')).rejects.toMatchObject({
+      status: 'invalid',
+    })
     await expect(LicensePage()).resolves.toMatchObject({ type: 'main' })
   })
 

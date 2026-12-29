@@ -7,8 +7,14 @@
 import { revalidatePath } from 'next/cache'
 
 import { prisma, runInTenantScope } from '@/core/db'
-import { AppointmentSource, PaymentKind, PaymentMethod, isMember } from '@/core/constants'
-import { asLocalDate, asLocalTime, jalaliWeekday, normalizeDigits } from '@/core/localization'
+import {
+  AppointmentSource,
+  PaymentKind,
+  PaymentMethod,
+  Permission,
+  isMember,
+} from '@/core/constants'
+import { asLocalDate, asLocalTime, normalizeDigits } from '@/core/localization'
 import { realClock } from '@/core/lib/clock'
 import type { TenantContext } from '@/core/tenant'
 import { ValidationError } from '@/core/types'
@@ -17,20 +23,18 @@ import {
   bookAppointment,
   bookOwnAppointment,
   cancelAppointment,
-  clinicDay,
-  doctorWindowsOnDay,
   recordArrival,
   recordNoShow,
   recordResult,
-  slotMinutesForDoctor,
-  unrecordedOnDay,
   updateAppointment,
 } from '@/modules/appointments'
-import { buildFreeSlots } from './page-data'
+import { loadDoctorFreeSlots } from './page-data'
 import { RESULT_POPUP, SLOT_PICKER } from './catalog'
 import { attributeAppointmentToCampaign } from '@/modules/campaigns'
 import { loadBookableService } from '@/modules/services'
 import { noteCycleBooking, recordCompletedSession } from '@/modules/cycles'
+import { requireDiscountAllowed } from '@/modules/payments'
+import { requirePermission } from '@/modules/roles-permissions'
 import type { Panel } from '@/app/_shell/navigation'
 import { resolveStaffPanel } from '@/app/_shell/session'
 
@@ -331,6 +335,14 @@ export async function recordResultAction(
   if (!parsed.ok) return parsed
 
   const result = await inTenantScope(panel, async ({ tx, ctx, tenantId, userId }) => {
+    // A result that carries a payment writes a receipt, so it is `record_payment`'s as
+    // well as `record_appointment_result`'s, and its discount answers to toggle 3 and
+    // the secretary's ceiling. Asked before any write, so a refusal changes nothing.
+    if (parsed.value.payment !== null) {
+      requirePermission(ctx, Permission.RecordPayment)
+      await requireDiscountAllowed({ tx, ctx, amount: parsed.value.payment.discountAmount })
+    }
+
     // ۱. گرفتن اطلاعات نوبت قبل از تغییر وضعیت
     const originalAppointment = await tx.appointment.findUnique({
       where: { id: input.appointmentId, tenantId },
@@ -460,47 +472,24 @@ export async function loadFreeSlotsAction(
   doctorId: string,
   localDate: string,
   excludeAppointmentId?: string,
+  serviceId?: string,
 ): Promise<
   | { readonly ok: true; readonly slots: readonly string[] }
   | { readonly ok: false; readonly message: string }
 > {
-  const result = await inTenantScope(panel, async ({ tx, ctx }) => {
-    const date = asLocalDate(localDate)
-    const weekday = jalaliWeekday(date)
-
-    const [windows, gridRows, unrecordedRows, slotMinutes] = await Promise.all([
-      doctorWindowsOnDay({
-        tx,
-        tenantId: ctx.tenantId,
-        clinicId: ctx.clinicId,
-        weekday,
-      }),
-      clinicDay({ tx, ctx, clinicId: ctx.clinicId, localDate: date }),
-      unrecordedOnDay({
-        tx,
-        ctx,
-        clinicId: ctx.clinicId,
-        localDate: date,
-      }),
-      slotMinutesForDoctor({
-        tx,
-        tenantId: ctx.tenantId,
-        doctorId,
-        weekday,
-      }),
-    ])
-
-    const rows = [...gridRows, ...unrecordedRows]
-
-    const map = buildFreeSlots({
-      windows,
-      rows,
-      slotMinutesByDoctorId: { [doctorId]: slotMinutes },
+  // The read is the booking guard's own (`loadDoctorFreeSlots`): every clinic shift,
+  // the configured slot length, the holiday toggle, and a time is free only when the
+  // whole booking — the chosen service's length — overlaps no live row.
+  const result = await inTenantScope(panel, async ({ tx, ctx }) =>
+    loadDoctorFreeSlots({
+      tx,
+      ctx,
+      doctorId,
+      localDate: asLocalDate(localDate),
       excludeAppointmentId,
-    })
-
-    return map[doctorId] ?? []
-  })
+      serviceId,
+    }),
+  )
 
   if (Array.isArray(result)) return { ok: true, slots: result }
   if (typeof result === 'object' && result !== null && 'message' in result) return result

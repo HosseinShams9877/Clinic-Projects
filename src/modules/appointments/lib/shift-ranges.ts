@@ -3,7 +3,7 @@
  * of `DoctorWorkingHours`.
  *
  * `DoctorWorkingHours` is the default: one window per weekday, one slot length for
- * the whole clinic (30 minutes, the module's own default). This table is the
+ * the whole clinic (the «مدت هر نوبت» the manager sets, thirty minutes when unset). This table is the
  * override: when a doctor has rows here for a weekday, they replace the default for
  * that weekday entirely, and each range carries its own `slotMinutes`. That is what
  * lets a doctor work 10–12 in 30-minute slots and 14–17 in 60-minute slots, with
@@ -25,12 +25,14 @@
  * whose row set is empty is a doctor on the default.
  */
 
+import { DEFAULT_SLOT_DURATION_MINUTES } from '@/core/constants'
 import type { TenantContext } from '@/core/tenant'
 import type { TransactionClient } from '@/core/db/scope'
 import { DomainError } from '@/core/types'
 import { requirePermission } from '@/modules/roles-permissions'
 
 import type { AppointmentsMessageKey } from '../catalog'
+import { readBookingSettings } from './settings'
 
 /** One shift range for a doctor, as the form reads and writes it. */
 export interface DoctorShiftRangeRow {
@@ -47,8 +49,15 @@ export interface DoctorShiftRangeRow {
 /** The shape a write takes, without the row's own `id` and audit columns. */
 export type DoctorShiftRangeInput = DoctorShiftRangeRow
 
-/** The default a doctor with no shift-range rows is on. */
-export const DEFAULT_SLOT_MINUTES = 30
+/**
+ * The slot length a clinic that never opened «نوبتدهی» is on.
+ *
+ * Not the answer to "what is this doctor's step" — that is the tenant's configured
+ * `slotDurationMinutes`, which the two readers below ask the settings row for. This
+ * is only the shipped default that row falls back to, re-exported under the name the
+ * module has always used.
+ */
+export const DEFAULT_SLOT_MINUTES = DEFAULT_SLOT_DURATION_MINUTES
 
 /**
  * One doctor's shift ranges, all weekdays, ordered so the form renders them in
@@ -134,7 +143,8 @@ export async function setDoctorShiftRanges(args: {
  * the day grid both work in one step per column, and a column whose ranges disagree
  * takes the finer step — the slot that has to fit is the shortest one the doctor
  * offers, and rounding up would offer a slot the doctor's own finer range cannot
- * hold. A weekday with no range rows is the default 30.
+ * hold. A weekday with no range rows is the clinic's configured slot length
+ * (`TenantSettings.appointmentSettings.slotDurationMinutes`), not a constant.
  */
 export async function slotMinutesForDoctor(args: {
   readonly tx: TransactionClient
@@ -146,7 +156,10 @@ export async function slotMinutesForDoctor(args: {
     where: { tenantId: args.tenantId, doctorId: args.doctorId, weekday: args.weekday },
     select: { slotMinutes: true },
   })
-  if (rows.length === 0) return DEFAULT_SLOT_MINUTES
+  if (rows.length === 0) {
+    const settings = await readBookingSettings(args.tx, args.tenantId)
+    return settings.slotDurationMinutes
+  }
   return Math.min(...rows.map((row) => row.slotMinutes))
 }
 
@@ -159,13 +172,22 @@ export async function slotMinutesByDoctor(args: {
 }): Promise<Readonly<Record<string, number>>> {
   if (args.doctorIds.length === 0) return {}
 
-  const rows = await args.tx.doctorShiftRange.groupBy({
-    by: ['doctorId'],
-    where: { tenantId: args.tenantId, doctorId: { in: [...args.doctorIds] }, weekday: args.weekday },
-    _min: { slotMinutes: true },
-  })
+  const [rows, settings] = await Promise.all([
+    args.tx.doctorShiftRange.groupBy({
+      by: ['doctorId'],
+      where: {
+        tenantId: args.tenantId,
+        doctorId: { in: [...args.doctorIds] },
+        weekday: args.weekday,
+      },
+      _min: { slotMinutes: true },
+    }),
+    readBookingSettings(args.tx, args.tenantId),
+  ])
   const byDoctor = new Map(rows.map((row) => [row.doctorId, row._min.slotMinutes]))
-  return Object.fromEntries(args.doctorIds.map((id) => [id, byDoctor.get(id) ?? DEFAULT_SLOT_MINUTES]))
+  return Object.fromEntries(
+    args.doctorIds.map((id) => [id, byDoctor.get(id) ?? settings.slotDurationMinutes]),
+  )
 }
 
 /** A `DomainError` carrying the working-hours key, built once for the three refusals. */

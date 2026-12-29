@@ -11,6 +11,16 @@
  *    `ValidationError`: the caller's input was fine and it is the world that refuses.
  * 3. **The unique index** — `appt_slot_unique` on `(tenantId, doctorId, slotKey)`.
  *
+ * ## A slot is held for its whole length
+ *
+ * The index compares the *start* instant only, so by itself it lets a ۶۰-minute
+ * session at ۱۰:۰۰ and another at ۱۰:۳۰ both in. Rule 2 therefore includes a real
+ * overlap check (`lib/availability.ts`): a booking is refused when any live row of the
+ * doctor's day — a booking that is not cancelled or rescheduled, or a closed hour that
+ * is still standing — shares a minute with `[start, start + duration)`. The row being
+ * moved or edited is left out of that set, because it is the row giving the time up.
+ * The index stays as the guard for two requests racing for the same start.
+ *
  * ## The doctor's own shift ranges win when they exist
  *
  * `DoctorWorkingHours` is the default week; `DoctorShiftRange` is the override. When
@@ -30,7 +40,6 @@ import type { ClinicId, TenantId, UserId } from '@/core/types'
 import type { TransactionClient } from '@/core/db/scope'
 import {
   asLocalTime,
-  jalaliWeekday,
   timeToMinutes,
   toUtcInstant,
   type LocalDate,
@@ -45,7 +54,14 @@ import {
 import { requirePermission } from '@/modules/roles-permissions'
 
 import type { AppointmentsMessageKey } from '../catalog'
-import { blockRanges, type Range } from './slots'
+import {
+  fitsWorkingRanges,
+  isUnheld,
+  loadDoctorDayAvailability,
+  RELEASED_STATUSES,
+} from './availability'
+import { authorizeBlock, authorizeBooking } from './doctor-authority'
+import { rangesOverlap, type Range } from './slots'
 import { readBookingSettings, type BookingSettings } from './settings'
 import { assertTransition, isTerminal } from './status'
 
@@ -75,6 +91,11 @@ export interface BookArgs {
   readonly depositAmount: bigint
   readonly source: string
   readonly cycleId?: string
+  /**
+   * The appointment this booking replaces — set by a reschedule, so the row that is
+   * giving its time up is not counted as holding it.
+   */
+  readonly replacesAppointmentId?: string
 }
 
 /** A created appointment, as the caller needs it for the row it links. */
@@ -106,9 +127,8 @@ type AnyBookArgs = BookArgs | PublicBookArgs
  * Books an appointment.
  */
 export async function bookAppointment(args: BookArgs): Promise<CreatedAppointment> {
-  requirePermission(args.ctx, 'manage_appointments')
-
-  const settings = await readBookingSettings(args.tx, args.ctx.tenantId)
+  // `manage_appointments` for the desk; toggle 1 for a doctor (`lib/doctor-authority.ts`).
+  const settings = await authorizeBooking(args)
   await assertSlotBookable(args, settings)
 
   return createBookingRow(args, settings)
@@ -149,9 +169,10 @@ async function serviceDeposit(args: AnyBookArgs): Promise<bigint> {
  * The doctor's quick-book shortcut (DoD 9).
  */
 export async function bookOwnAppointment(args: BookArgs): Promise<CreatedAppointment> {
-  requirePermission(args.ctx, 'manage_appointments')
-
-  const settings = await readBookingSettings(args.tx, args.ctx.tenantId)
+  // The same guard `bookAppointment` runs, so the shortcut and the ordinary dialog
+  // cannot disagree; the shortcut itself is toggle 1's, so it is off for everyone
+  // while the toggle is.
+  const settings = await authorizeBooking(args)
   if (!settings.doctorSelfBooking) {
     throw appointmentError(
       `Doctor ${args.ctx.userId} cannot use the quick-book shortcut: the tenant's ` +
@@ -168,8 +189,12 @@ export async function bookOwnAppointment(args: BookArgs): Promise<CreatedAppoint
 /**
  * The domain rules a booking's slot has to satisfy, before any write is attempted.
  */
-async function assertSlotBookable(args: AnyBookArgs, settings: BookingSettings): Promise<void> {
-  const day = await loadSlotDay(args, settings)
+async function assertSlotBookable(
+  args: AnyBookArgs,
+  settings: BookingSettings,
+  excludeAppointmentId?: string,
+): Promise<void> {
+  const day = await loadSlotDay(args, settings, excludeAppointmentId)
   if (!day.bookable) {
     throw appointmentError(
       `The day ${args.localDate} for doctor ${args.doctorId} is not bookable.`,
@@ -187,88 +212,74 @@ async function assertSlotBookable(args: AnyBookArgs, settings: BookingSettings):
 }
 
 /**
- * One day's bookable facts: whether the doctor works the day at all, and whether the
- * requested time is free on it.
+ * One day's bookable facts: whether the doctor works the requested time at all, and
+ * whether that time is still free.
  *
- * The doctor's own `DoctorShiftRange` rows win when they exist for the weekday: the
- * slot must fit inside one of them, and the `DoctorWorkingHours` row is not read at
- * all. When they do not exist, the default row is the day and the intersection with
- * the clinic's shift is the window (the pre-override behaviour, exactly).
+ * Both answers come from `loadDoctorDayAvailability`, which is the same read the
+ * popup's free times, the public wizard and the customer panel are built on — so a
+ * time one of them offered is a time this guard accepts:
+ *
+ * - **bookable** — the whole booking sits inside one of the doctor's working ranges
+ *   (every clinic shift of the weekday counts; the doctor's own `DoctorShiftRange`
+ *   rows win over the default row), and the day is not a holiday the clinic keeps
+ *   closed.
+ * - **slotAvailable** — no live appointment or closed hour overlaps the booking's
+ *   `[start, start + duration)`.
  */
 async function loadSlotDay(
   args: AnyBookArgs,
   settings: BookingSettings,
+  excludeAppointmentId?: string,
 ): Promise<{ readonly bookable: boolean; readonly slotAvailable: boolean }> {
-  const weekday = jalaliWeekday(args.localDate)
-  const [shifts, workingHours, shiftRanges, blocks, holiday] = await Promise.all([
-    args.tx.clinicShift.findMany({
-      where: { tenantId: args.ctx.tenantId, clinicId: args.clinicId, weekday },
-      select: { startTime: true, endTime: true },
-    }),
-    args.tx.doctorWorkingHours.findMany({
-      where: { tenantId: args.ctx.tenantId, doctorId: args.doctorId, weekday },
-      select: { startTime: true, endTime: true },
-    }),
-    args.tx.doctorShiftRange.findMany({
-      where: { tenantId: args.ctx.tenantId, doctorId: args.doctorId, weekday },
-      select: { startTime: true, endTime: true, slotMinutes: true },
-    }),
-    args.tx.appointment.findMany({
-      where: {
-        tenantId: args.ctx.tenantId,
-        doctorId: args.doctorId,
-        localDate: args.localDate,
-        isSlotBlock: true,
-      },
-      select: { localTime: true, durationMinutes: true },
-    }),
-    args.tx.holiday.findFirst({
-      where: { tenantId: args.ctx.tenantId, localDate: args.localDate },
-      select: { id: true },
-    }),
-  ])
-
-  const shift = shifts[0] ?? null
-  if (shift === null) {
-    return { bookable: false, slotAvailable: false }
-  }
+  const day = await loadDoctorDayAvailability({
+    tx: args.tx,
+    tenantId: args.ctx.tenantId,
+    clinicId: args.clinicId,
+    doctorId: args.doctorId,
+    localDate: args.localDate,
+    settings,
+    excludeAppointmentId: excludeAppointmentId ?? args.replacesAppointmentId,
+  })
 
   const slotStart = minutesOf(args.localTime)
-  const slotEnd = slotStart + args.durationMinutes
+  const slot: Range = { start: slotStart, end: slotStart + args.durationMinutes }
 
-  if (shiftRanges.length > 0) {
-    // The override wins: the slot must fit inside one of the doctor's ranges (each
-    // intersected with the clinic's shift, because a doctor never works outside it).
-    const insideAnyRange = shiftRanges.some((range) => {
-      const rangeStart = Math.max(minutesOf(shift.startTime), minutesOf(range.startTime))
-      const rangeEnd = Math.min(minutesOf(shift.endTime), minutesOf(range.endTime))
-      return slotStart >= rangeStart && slotEnd <= rangeEnd
-    })
-    if (!insideAnyRange) {
-      return { bookable: false, slotAvailable: false }
-    }
-  } else {
-    // The default week: one row per weekday, intersected with the clinic's shift.
-    const hours = workingHours[0] ?? null
-    if (hours === null) {
-      return { bookable: false, slotAvailable: false }
-    }
-    const start = Math.max(minutesOf(shift.startTime), minutesOf(hours.startTime))
-    const end = Math.min(minutesOf(shift.endTime), minutesOf(hours.endTime))
-    if (slotStart < start || slotEnd > end) {
-      return { bookable: false, slotAvailable: false }
-    }
-  }
-
-  if (holiday !== null && !settings.bookingOnHolidays) {
+  if (!day.open || !fitsWorkingRanges(day, slot)) {
     return { bookable: false, slotAvailable: false }
   }
+  return { bookable: true, slotAvailable: isUnheld(day, slot) }
+}
 
-  const ranges: readonly Range[] = blockRanges(blocks)
-  const covered = ranges.some(
-    (range) => range.start <= slotStart && range.end >= slotEnd,
-  )
-  return { bookable: true, slotAvailable: !covered }
+/**
+ * Refuses a booking whose length now reaches into another live row.
+ *
+ * The edit path's own guard for a row that keeps its doctor, day and start but grows —
+ * a service changed to a longer one. The day's hours and the holiday are deliberately
+ * not re-asked here: the row already holds its slot, and a correction to it must not
+ * be refused because the clinic's calendar changed after it was booked.
+ */
+async function assertNoOverlap(
+  args: AnyBookArgs,
+  settings: BookingSettings,
+  excludeAppointmentId: string,
+): Promise<void> {
+  const day = await loadDoctorDayAvailability({
+    tx: args.tx,
+    tenantId: args.ctx.tenantId,
+    clinicId: args.clinicId,
+    doctorId: args.doctorId,
+    localDate: args.localDate,
+    settings,
+    excludeAppointmentId,
+  })
+  const slotStart = minutesOf(args.localTime)
+  if (!isUnheld(day, { start: slotStart, end: slotStart + args.durationMinutes })) {
+    throw appointmentError(
+      `The slot ${args.localDate} ${args.localTime} for doctor ${args.doctorId} overlaps a live appointment.`,
+      'appointment.slotTaken',
+      { localDate: args.localDate, localTime: args.localTime, doctorId: args.doctorId },
+    )
+  }
 }
 
 /**
@@ -330,31 +341,38 @@ export async function blockHours(args: {
   readonly durationMinutes: number
   readonly reason?: string
 }): Promise<CreatedAppointment> {
-  requirePermission(args.ctx, 'manage_appointments')
+  // `manage_appointments`, or toggle 2 for a doctor's own hours (`lib/doctor-authority.ts`).
+  await authorizeBlock(args)
 
   const start = minutesOf(args.localTime)
   const range: Range = { start, end: start + args.durationMinutes }
 
-  const conflict = await args.tx.appointment.findFirst({
+  // Every live booking of the day is compared, not the first one the database
+  // happens to return: a doctor with three sessions has three ranges a block can
+  // land on, and `findFirst` only ever saw one of them.
+  const bookings = await args.tx.appointment.findMany({
     where: {
       tenantId: args.ctx.tenantId,
       doctorId: args.doctorId,
       localDate: args.localDate,
       isSlotBlock: false,
-      status: { notIn: [AppointmentStatus.Cancelled, AppointmentStatus.Rescheduled] },
+      status: { notIn: [...RELEASED_STATUSES] },
     },
     select: { id: true, localTime: true, durationMinutes: true },
   })
-  if (conflict !== null) {
-    const conflictStart = minutesOf(conflict.localTime)
-    const overlaps = conflictStart < range.end && conflictStart + conflict.durationMinutes > range.start
-    if (overlaps) {
-      throw appointmentError(
-        `The block on ${args.localDate} ${args.localTime} covers appointment ${conflict.id}.`,
-        'appointment.blockOverlapsBooking',
-        { appointmentId: conflict.id },
-      )
-    }
+  const conflict = bookings.find((booking) => {
+    const bookingStart = minutesOf(booking.localTime)
+    return rangesOverlap(range, {
+      start: bookingStart,
+      end: bookingStart + booking.durationMinutes,
+    })
+  })
+  if (conflict !== undefined) {
+    throw appointmentError(
+      `The block on ${args.localDate} ${args.localTime} covers appointment ${conflict.id}.`,
+      'appointment.blockOverlapsBooking',
+      { appointmentId: conflict.id },
+    )
   }
 
   const settings = await readBookingSettings(args.tx, args.ctx.tenantId)
@@ -420,6 +438,7 @@ export async function rescheduleAppointment(args: {
     depositAmount: current.depositAmount,
     source: current.source ?? AppointmentSource.Reception,
     cycleId: current.cycleId ?? undefined,
+    replacesAppointmentId: current.id,
   })
 
   await args.tx.appointment.update({
@@ -524,24 +543,29 @@ export async function updateAppointment(args: {
     localDate === current.localDate &&
     localTime === current.localTime
 
+  const edited: BookArgs = {
+    tx: args.tx,
+    ctx: args.ctx,
+    clinicId: current.clinicId,
+    doctorId,
+    customerId: current.customerId,
+    serviceId,
+    localDate,
+    localTime,
+    durationMinutes,
+    priceAtBooking: service.price,
+    depositAmount: current.depositAmount,
+    source: current.source ?? AppointmentSource.Reception,
+  }
+
   if (!sameSlot) {
-    await assertSlotBookable(
-      {
-        tx: args.tx,
-        ctx: args.ctx,
-        clinicId: current.clinicId,
-        doctorId,
-        customerId: current.customerId,
-        serviceId,
-        localDate,
-        localTime,
-        durationMinutes,
-        priceAtBooking: service.price,
-        depositAmount: current.depositAmount,
-        source: current.source ?? AppointmentSource.Reception,
-      },
-      settings,
-    )
+    // The row's own time is left out of the busy set: moving a ۶۰-minute session
+    // half an hour later overlaps nothing but itself.
+    await assertSlotBookable(edited, settings, current.id)
+  } else if (durationMinutes > current.durationMinutes) {
+    // Same doctor, day and start, but a longer session: the added minutes must be
+    // free, and nothing else about the day is re-asked.
+    await assertNoOverlap(edited, settings, current.id)
   }
 
   const scheduledAt = toUtcInstant(localDate, localTime, settings.utcOffsetMinutes)

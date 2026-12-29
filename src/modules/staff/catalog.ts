@@ -46,6 +46,7 @@ export type StaffMessageKey =
   | 'staff.roleInvalid'
   | 'staff.leaveAlreadyDecided'
   | 'staff.lastManager'
+  | 'staff.beyondOwnReach'
 
 /**
  * The sentence for each key.
@@ -83,6 +84,11 @@ export const MESSAGES: Readonly<Record<StaffMessageKey, string>> = {
 
   // The deactivation path's own refusal, mirroring `permission.lastManager`.
   'staff.lastManager': `این تغییر آخرین مدیر فعال کلینیک را حذف می${ZWNJ}کند. ابتدا مدیر دیگری تعیین کنید.`,
+
+  // A person who was given «مدیریت کاربران» and is not a manager. They manage the
+  // staff below them; a manager's account, the manager role and any permission they
+  // do not hold themselves stay a manager's to give.
+  'staff.beyondOwnReach': `این کار فقط از مدیر کلینیک برمی${ZWNJ}آید: تعریف مدیر، تغییر حساب مدیر، یا دادن دسترسی${ZWNJ}ای که خودتان ندارید.`,
 }
 
 /* ── §6 The leave request's three states, as the staff page's badges name them */

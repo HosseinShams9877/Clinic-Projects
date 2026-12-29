@@ -53,6 +53,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 
+import { aiEnabled } from '@/core/config'
 import { prisma, runInTenantScope } from '@/core/db'
 import {
   asLocalDate,
@@ -182,10 +183,12 @@ export default async function ReportsPage({ searchParams }: { readonly searchPar
           <h1 className="text-2xl font-bold text-ink">{REPORT_FIELDS.title}</h1>
           <p className="text-sm text-ink-2">{rangeLabel(reports.range)}</p>
         </div>
-        <Link href="/admin/assistant?report=doctors" prefetch={false}
-          className="rounded-md bg-brand px-4 py-2 text-sm font-bold text-white">
-          {assistant.action}
-        </Link>
+        {aiEnabled() ? (
+          <Link href="/admin/assistant?report=doctors" prefetch={false}
+            className="rounded-md bg-brand px-4 py-2 text-sm font-bold text-white">
+            {assistant.action}
+          </Link>
+        ) : null}
         <RangeSelect basePath={BASE_PATH} value={reports.preset} />
       </div>
 

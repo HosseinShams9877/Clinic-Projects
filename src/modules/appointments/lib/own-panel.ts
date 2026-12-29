@@ -238,6 +238,8 @@ export async function rescheduleOwnAppointment(args: {
     depositAmount: 0n,
     source: current.source ?? 'reception',
     cycleId: current.cycleId ?? undefined,
+    // The session being moved gives its own time up, so it is not counted as busy.
+    replacesAppointmentId: current.id,
   })
 
   await args.tx.appointment.update({

@@ -56,12 +56,11 @@
 
 'use server'
 
-import { revalidatePath } from 'next/cache'
 
 import { prisma, runInTenantScope } from '@/core/db'
 import type { TransactionClient } from '@/core/db/scope'
 import type { TenantContext } from '@/core/tenant'
-import { RIAL_PER_TOMAN } from '@/core/constants'
+import { Permission, RIAL_PER_TOMAN } from '@/core/constants'
 import { normalizeDigits } from '@/core/localization'
 import {
   activateService,
@@ -70,15 +69,14 @@ import {
   deactivateService,
   updateService,
 } from '@/modules/services'
+import { requirePermission } from '@/modules/roles-permissions'
 import { removeFile, storeFile, type StoredFile } from '@/modules/storage'
 
 import { moduleFailureMessage } from '@/app/_shared/module-failure'
 import { SERVICES_PAGE } from '@/app/catalog'
-import type { Panel } from '@/app/_shell/navigation'
-import { resolveStaffPanel } from '@/app/_shell/session'
+import { revalidatePanels } from '@/app/_shell/panel-paths'
+import { resolveAnyStaffPanel } from '@/app/_shell/session'
 
-/** The catalogue's own panel, which the manager column holds. */
-const SERVICES_PANEL: Panel = 'admin'
 
 /**
  * The form is a Toman surface and the column is Rial, so every money field this file
@@ -283,9 +281,16 @@ export async function uploadServiceImageAction(
   serviceId: string,
   input: ServiceImageInput,
 ): Promise<UploadResult> {
-  const session = await resolveStaffPanel(SERVICES_PANEL).catch(() => null)
+  const session = await resolveAnyStaffPanel().catch(() => null)
   if (session === null) {
     return { ok: false, message: SERVICES_PAGE.errors.sessionExpired }
+  }
+  // A file is written before any row is, so the permission is asked for here and
+  // not left to the module's own check further down.
+  try {
+    requirePermission(session.permissions, Permission.ManageServices)
+  } catch (error) {
+    return { ok: false, message: moduleFailureMessage(error) }
   }
 
   let stored: StoredFile
@@ -346,7 +351,7 @@ export async function uploadServiceImageAction(
 async function inTenantScope<T>(
   block: (args: ScopeArgs) => Promise<T>,
 ): Promise<T | { readonly ok: false; readonly message: string }> {
-  const session = await resolveStaffPanel(SERVICES_PANEL)
+  const session = await resolveAnyStaffPanel()
   return runInTenantScope(session.permissions, prisma(), (tx) =>
     block({ tx, ctx: session.permissions }),
   ).catch((error: unknown) => ({ ok: false, message: moduleFailureMessage(error) }) as const)
@@ -377,8 +382,7 @@ const FAILED = { succeeded: false } as const
  * request; the two paths here are the two the manager and the desk are looking at.
  */
 function revalidateCatalogue(): void {
-  revalidatePath('/admin/services')
-  revalidatePath('/reception/appointments')
+  revalidatePanels('services', 'appointments')
 }
 
 /* ── The form's own four parses ────────────────────────────────────────────── */

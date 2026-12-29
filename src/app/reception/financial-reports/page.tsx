@@ -1,6 +1,7 @@
+import { Permission } from '@/core/constants'
 import type { Metadata } from 'next'
 import { prisma, runInTenantScope } from '@/core/db'
-import { requireStaffPanel } from '@/app/_shell/session'
+import { requirePanelPermission } from '@/app/_shell/session'
 import { realClock } from '@/core/lib/clock'
 import { ADMIN_FINANCIAL_REPORTS } from '@/app/catalog'
 import { loadFinancialReportData } from '@/app/_financial-reports/report-data'
@@ -9,11 +10,11 @@ import { ReceptionFinancialReportsClient } from './_components/ReceptionFinancia
 export const metadata: Metadata = { title: ADMIN_FINANCIAL_REPORTS.title }
 
 export default async function ReceptionFinancialReportsPage({
-  searchParams
+  searchParams,
 }: {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>
 }) {
-  const session = await requireStaffPanel('reception')
+  const session = await requirePanelPermission('reception', Permission.ViewDebts)
   const params = await searchParams
 
   const q = typeof params.q === 'string' ? params.q : ''

@@ -54,8 +54,11 @@ import type { CycleRow } from '@/modules/cycles'
 import { customerMessageHistory } from '@/modules/messages'
 import { DoctorNoteForm } from '@/app/_customers/profile-forms'
 import { ProgressBar } from '@/app/_components/ProgressBar'
-import { requireStaffPanel } from '@/app/_shell/session'
-import { customerDebtFollowUps } from '@/modules/debts'
+import { Permission } from '@/core/constants'
+import { can } from '@/modules/roles-permissions'
+import { requirePanelPermission } from '@/app/_shell/session'
+import { customerDebtFollowUps, readDebtSettings } from '@/modules/debts'
+import { isPastDueWithGrace } from '@/app/_customers/installment-overdue'
 import { CollapsibleCard } from '@/app/_customers/CollapsibleCard'
 
 // 👈 ایمپورت تب‌های جدید
@@ -76,7 +79,13 @@ export default async function DoctorCustomerDetailPage({
   readonly params: Promise<{ readonly id: string }>
   readonly searchParams: Promise<{ readonly [key: string]: string | string[] | undefined }>
 }) {
-  const session = await requireStaffPanel('doctor')
+  const session = await requirePanelPermission(
+    'doctor',
+    Permission.ViewOwnCustomerRecords,
+    Permission.ViewAllCustomers,
+  )
+  // Money is `view_debts`'s: without it the profile is the clinical file only.
+  const showMoney = can(session.permissions, Permission.ViewDebts)
   const { id } = await params
   const query = await searchParams
   const tab = tabFromParam(query.tab)
@@ -148,6 +157,13 @@ export default async function DoctorCustomerDetailPage({
     )
     .reduce((sum: bigint, p: any) => sum + BigInt(p.amount || 0), BigInt(0))
     
+  // The clinic's debt grace days (settings, booking tab): a stage turns overdue only
+  // once the grace period after its due date has passed too, as on the debts list.
+  const { debtGraceDays } = await runInTenantScope(session.permissions, prisma(), (tx) =>
+    readDebtSettings(tx, session.tenantId),
+  )
+  const overdueNow = realClock()
+
   const installmentsData: InstallmentRow[] = installments.map((inst: any) => {
     const instPayments = inst.payments || []
     const paidAmount = instPayments.reduce((sum: bigint, p: any) => sum + p.amount + (p.discountAmount || 0n), 0n)
@@ -175,10 +191,19 @@ export default async function DoctorCustomerDetailPage({
     // منشی بهره می‌برند (effectiveDueInstant / effectiveAmount): فقط تا زمانی که چیزی
     // پرداخت نشده سررسید و مبلغِ دستی کاربر اعمال می‌شود؛ بعد از پرداخت، تاریخ و مبلغ
     // استاندارد (سررسید لنگرخورده + تعداد پرداختی × بازه) دیده می‌شود.
+    const standardDueAt = finalDueAt
     finalDueAt = effectiveDueInstant(inst.note, paidAmount, finalDueAt, MIDNIGHT)
     stageAmount = effectiveAmount(inst.note, paidAmount, inst.amount)
 
-    const isOverdue = paidAmount < (inst.totalPlanAmount || inst.amount) && !paidAt && finalDueAt < new Date()
+    const isOverdue =
+      paidAmount < (inst.totalPlanAmount || inst.amount) &&
+      !paidAt &&
+      isPastDueWithGrace({
+        standardDueAt,
+        shownDueAt: finalDueAt,
+        graceDays: debtGraceDays,
+        now: overdueNow,
+      })
 
     return {
       id: inst.id,
@@ -266,6 +291,7 @@ export default async function DoctorCustomerDetailPage({
       </div>
 
       <CustomerTabs
+        showPayments={showMoney}
         basePath={basePath}
         active={tab}
         summaryLabel={ADMIN_CUSTOMER_PROFILE.tabs.summary}
@@ -291,7 +317,7 @@ export default async function DoctorCustomerDetailPage({
         </div>
       )}
 
-      {tab === 'payments' && (
+      {tab === 'payments' && showMoney && (
         <div className="w-full min-w-0">
           <PaymentsTab
             customerId={profile.id}
@@ -353,18 +379,22 @@ export default async function DoctorCustomerDetailPage({
               icon="treatment"
               tone="bg-ok-bg text-ok"
             />
-            <KpiTile
-              label={ADMIN_CUSTOMER_PROFILE.kpi.balance}
-              value={formatMoney(balance)}
-              icon="debt"
-              tone="bg-warn-bg text-warn"
-            />
-            <KpiTile
-              label={ADMIN_CUSTOMER_PROFILE.kpi.totalPaid}
-              value={formatMoney(profile.paidTotal)}
-              icon="payment"
-              tone="bg-brand-50 text-brand"
-            />
+            {showMoney ? (
+              <>
+                <KpiTile
+                  label={ADMIN_CUSTOMER_PROFILE.kpi.balance}
+                  value={formatMoney(balance)}
+                  icon="debt"
+                  tone="bg-warn-bg text-warn"
+                />
+                <KpiTile
+                  label={ADMIN_CUSTOMER_PROFILE.kpi.totalPaid}
+                  value={formatMoney(profile.paidTotal)}
+                  icon="payment"
+                  tone="bg-brand-50 text-brand"
+                />
+              </>
+            ) : null}
           </div>
 
           <div className="grid w-full grid-cols-1 gap-5 sm:gap-6 panel:grid-cols-[1fr_320px] panel:items-start">
@@ -394,14 +424,16 @@ export default async function DoctorCustomerDetailPage({
                 />
               </CollapsibleCard>
 
-              <CollapsibleCard title={ADMIN_CUSTOMER_PROFILE.cards.payments}>
-                <PaymentHistory
-                  rows={pays.slice}
-                  page={paysPage}
-                  totalPages={pays.totalPages}
-                  hrefFor={(next) => historyHref({ appts: apptsPage, pays: next })}
-                />
-              </CollapsibleCard>
+              {showMoney ? (
+                <CollapsibleCard title={ADMIN_CUSTOMER_PROFILE.cards.payments}>
+                  <PaymentHistory
+                    rows={pays.slice}
+                    page={paysPage}
+                    totalPages={pays.totalPages}
+                    hrefFor={(next) => historyHref({ appts: apptsPage, pays: next })}
+                  />
+                </CollapsibleCard>
+              ) : null}
 
               <CollapsibleCard title="پیگیری‌های انجام شده" note={`${toPersianDigits(followUps.length)} مورد`}>
                 <FollowUpsList rows={followUps} />

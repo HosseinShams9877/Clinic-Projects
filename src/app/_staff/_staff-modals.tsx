@@ -13,7 +13,7 @@ import { ADMIN_STAFF } from '@/app/admin/catalog'
 import { cx } from '@/core/lib'
 import { formatPhone, toPersianDigits, weekdayName } from '@/core/localization'
 import { PERMISSION_LABELS, ROLE_LABELS } from '@/core/localization'
-import { Permission, Role } from '@/core/constants'
+import { DEFAULT_SLOT_DURATION_MINUTES, Permission, Role } from '@/core/constants'
 
 import {
   changeMembershipRoleAction,
@@ -457,11 +457,14 @@ export function WorkingHoursModal({
   doctorName,
   initial,
   initialRanges,
+  defaultSlotMinutes = DEFAULT_SLOT_DURATION_MINUTES,
   onClose,
   onDone,
 }: {
   readonly doctorId: string
   readonly doctorName: string
+  /** The clinic's configured slot length — the step a newly added range starts with. */
+  readonly defaultSlotMinutes?: number
   readonly initial: readonly { readonly weekday: number; readonly startTime: string; readonly endTime: string }[]
   readonly initialRanges: readonly { readonly weekday: number; readonly startTime: string; readonly endTime: string; readonly slotMinutes: number }[]
   readonly onClose: () => void
@@ -483,7 +486,13 @@ export function WorkingHoursModal({
   function addRange(weekday: number) {
     setRanges((prev) => [
       ...prev,
-      { id: crypto.randomUUID(), weekday, startTime: '09:00', endTime: '17:00', slotMinutes: '30' },
+      {
+        id: crypto.randomUUID(),
+        weekday,
+        startTime: '09:00',
+        endTime: '17:00',
+        slotMinutes: String(defaultSlotMinutes),
+      },
     ])
   }
 
@@ -497,7 +506,7 @@ export function WorkingHoursModal({
       weekday: r.weekday,
       startTime: r.startTime,
       endTime: r.endTime,
-      slotMinutes: Number.parseInt(r.slotMinutes, 10) || 30,
+      slotMinutes: Number.parseInt(r.slotMinutes, 10) || defaultSlotMinutes,
     }))
     startTransition(async () => onDone(await setDoctorShiftRangesAction({ doctorId, days: dayRows, ranges: rangeRows })))
   }

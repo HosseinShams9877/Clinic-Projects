@@ -4,6 +4,7 @@
 
 import Link from 'next/link'
 
+import { DEFAULT_SLOT_DURATION_MINUTES } from '@/core/constants'
 import { cx } from '@/core/lib'
 import {
   addLocalDays,
@@ -26,6 +27,8 @@ import type { IconName } from '@/core/components/icons'
 import type { BookingDialogProps, LockedSlot } from './booking-dialog'
 import { BookingDialog, type CustomerOption, type ServiceOption } from './booking-dialog'
 import { BlockDialog } from './block-dialog'
+import { DAY_GRID } from './catalog'
+import { axisMinutes, cellAt, rowCoveringMinute, rowsStartingIn, stepOf } from './grid-cells'
 import { RowActions, type RowEditContext } from './row-actions'
 import { useDragScroll } from './use-drag-scroll'
 
@@ -44,10 +47,19 @@ export interface DayGridProps {
   readonly slotMinutesByDoctorId?: Readonly<Record<string, number | null>>
   /** اگر true باشد، جدول تمام ارتفاع کانتینر را پر می‌کند (برای حالت فول‌اسکرین) */
   readonly fullHeight?: boolean
+  /**
+   * The clinic's configured slot length («مدت هر نوبت»), in minutes.
+   *
+   * Every range the page reads already carries its own step, so this is only what a
+   * range with no usable step falls back to — the setting, never a fixed thirty.
+   */
+  readonly slotDurationMinutes?: number
+  /**
+   * The day's holiday, when it is one. With `bookable: false` the clinic keeps the
+   * day closed: no free cell is offered, and what is already booked still shows.
+   */
+  readonly holiday?: { readonly title: string; readonly bookable: boolean } | null
 }
-
-/** The default slot length, in minutes. */
-const DEFAULT_SLOT_MINUTES = 30
 
 const DOCTOR_COLUMN_WIDTH = 'w-[320px]'
 
@@ -65,22 +77,27 @@ export function DayGrid(props: DayGridProps) {
     return <p className="text-sm text-ink-3">{APPOINTMENTS_PAGE.empty.day}</p>
   }
 
-  const times = axisMinutes(windows, props.rows)
+  const fallbackStep = props.slotDurationMinutes ?? DEFAULT_SLOT_DURATION_MINUTES
+  const times = axisMinutes(windows, props.rows, fallbackStep)
   const windowOf = new Map(windows.map((w) => [w.id, w]))
-
-  function rowSpanAt(window: DoctorDayWindow | null, minute: number): number {
-    const ranges = window?.ranges ?? []
-    const range = ranges.find((r) => minute >= r.startMinute && minute < r.endMinute)
-    if (range === undefined) return 1
-    const offset = minute - range.startMinute
-    if (offset % range.slotMinutes !== 0) return 0
-    const slotEnd = Math.min(minute + range.slotMinutes, range.endMinute)
-    const rows = times.filter((m) => m >= minute && m < slotEnd).length
-    return Math.max(1, rows)
-  }
+  const holiday = props.holiday ?? null
+  const closed = holiday !== null && !holiday.bookable
 
   return (
     <>
+      {holiday === null ? null : (
+        <p
+          role="status"
+          className={cx(
+            'mb-2 flex items-center gap-2 rounded-md px-3 py-2 text-sm',
+            closed ? 'bg-warn-bg text-warn' : 'bg-info-bg text-info',
+          )}
+        >
+          <Icon name="info" size="compact" />
+          <span className="font-semibold">{holiday.title}</span>
+          <span>{closed ? DAY_GRID.holidayClosed : DAY_GRID.holidayOpen}</span>
+        </p>
+      )}
       <div
         ref={containerRef}
         className={cx(
@@ -154,33 +171,50 @@ export function DayGrid(props: DayGridProps) {
                   </th>
                   {columns.map((doctor) => {
                     const window = windowOf.get(doctor.id) ?? null
-                    const span = rowSpanAt(window, minute)
-                    if (span === 0) return null
-                    const row = rowAtMinute(props.rows, doctor.id, minute)
+                    const cell = cellAt(window, minute, fallbackStep)
+                    if (cell === null) return null
+                    // Looked up before anything is decided about the cell: every row
+                    // that starts inside the cell's span is drawn in it, whether or not
+                    // its start sits on the current step.
+                    const held = rowsStartingIn(props.rows, doctor.id, cell.start, cell.end)
+                    const carried =
+                      held.length > 0 ? null : rowCoveringMinute(props.rows, doctor.id, cell.start)
                     const offSchedule = window !== null && !inAnyRange(window, minute)
                     return (
                       <td
                         key={doctor.id}
-                        rowSpan={span}
+                        rowSpan={Math.max(
+                          1,
+                          times.filter((m) => m >= cell.start && m < cell.end).length,
+                        )}
                         className="border-b border-e border-line bg-surface p-1.5 align-top transition-colors"
                       >
-                        {row !== null ? (
-                          <BookedCell
-                            row={row}
-                            writable={props.writable}
-                            panel={props.panel}
-                            services={props.services}
-                            doctorOptions={columns}
-                            servicesByDoctorId={props.servicesByDoctorId}
-                          />
+                        {held.length > 0 ? (
+                          <div className="flex flex-col gap-1.5">
+                            {held.map((row) => (
+                              <BookedCell
+                                key={row.id}
+                                row={row}
+                                writable={props.writable}
+                                panel={props.panel}
+                                services={props.services}
+                                doctorOptions={columns}
+                                servicesByDoctorId={props.servicesByDoctorId}
+                              />
+                            ))}
+                          </div>
+                        ) : carried !== null ? (
+                          <CarriedCell row={carried} />
                         ) : offSchedule ? (
                           <OffScheduleCell />
+                        ) : closed ? (
+                          <ClosedCell />
                         ) : (
                           <FreeCell
                             doctor={doctor}
                             localDate={props.localDate}
                             time={minutesToTime(minute)}
-                            durationMinutes={slotMinutesAt(window, minute)}
+                            durationMinutes={slotMinutesAt(window, minute, fallbackStep)}
                             services={props.services}
                             customers={props.customers}
                             panel={props.panel}
@@ -358,6 +392,44 @@ function FreeCell({
   )
 }
 
+/**
+ * A slot an earlier, longer appointment is still running through.
+ *
+ * Not free — the booking guard would refuse it — and not a second copy of the row's
+ * own actions either: the appointment is drawn once, in the slot it starts in.
+ */
+function CarriedCell({ row }: { readonly row: AppointmentRow }) {
+  const end = timeToMinutes(asLocalTime(row.localTime)) + row.durationMinutes
+  return (
+    <span
+      className={cx(
+        'flex h-full flex-col items-center justify-center gap-1 rounded-sm border border-dashed border-line-2 bg-surface-sunken px-2 text-center text-[11px] font-medium text-ink-3',
+        CELL_MIN_HEIGHT,
+      )}
+    >
+      <span>{DAY_GRID.carried}</span>
+      <span className="font-semibold text-ink-2">{rowDescription(row)}</span>
+      <span className="tabular-nums">
+        {`${DAY_GRID.carriedUntil} ${formatTime(minutesToTime(Math.min(end, MINUTES_IN_DAY - 1)))}`}
+      </span>
+    </span>
+  )
+}
+
+/** A free slot on a holiday the clinic keeps closed: shown, and not bookable. */
+function ClosedCell() {
+  return (
+    <span
+      className={cx(
+        'grid h-full place-items-center rounded-sm border border-dashed border-line bg-warn-bg text-[11px] font-medium text-warn',
+        CELL_MIN_HEIGHT,
+      )}
+    >
+      {DAY_GRID.closedCell}
+    </span>
+  )
+}
+
 function OffScheduleCell() {
   return (
     <span
@@ -469,12 +541,17 @@ function inAnyRange(window: DoctorDayWindow, minute: number): boolean {
   return window.ranges.some((r) => minute >= r.startMinute && minute < r.endMinute)
 }
 
-function slotMinutesAt(window: DoctorDayWindow | null, minute: number): number {
-  const range = window?.ranges.find(
-    (r) => minute >= r.startMinute && minute < r.endMinute,
-  )
-  return range?.slotMinutes || DEFAULT_SLOT_MINUTES
+function slotMinutesAt(
+  window: DoctorDayWindow | null,
+  minute: number,
+  fallbackStep: number,
+): number {
+  const range = window?.ranges.find((r) => minute >= r.startMinute && minute < r.endMinute)
+  return range === undefined ? fallbackStep : stepOf(range.slotMinutes, fallbackStep)
 }
+
+/** The last minute of a day, so a session that runs past midnight still formats. */
+const MINUTES_IN_DAY = 24 * 60
 
 function isBreakRow(
   doctors: readonly DoctorColumn[],
@@ -484,7 +561,8 @@ function isBreakRow(
 ): boolean {
   if (doctors.length === 0) return false
   return doctors.every((doctor) => {
-    if (rowAtMinute(rows, doctor.id, minute) !== null) return false
+    if (rowsStartingIn(rows, doctor.id, minute, minute + 1).length > 0) return false
+    if (rowCoveringMinute(rows, doctor.id, minute) !== null) return false
     const window = windowOf.get(doctor.id)
     return window !== undefined && !inAnyRange(window, minute)
   })
@@ -536,40 +614,13 @@ const BORDER_CLASSES: Readonly<Record<string, string>> = {
   RESULT_NOT_RECORDED: '[border-inline-start-color:var(--danger)]',
 }
 
-function axisMinutes(
-  windows: readonly DoctorDayWindow[],
-  rows: readonly AppointmentRow[],
-): readonly number[] {
-  const set = new Set<number>()
-
-  if (windows.length === 0) {
-    for (const row of rows) set.add(timeToMinutes(asLocalTime(row.localTime)))
-    return [...set].sort((a, b) => a - b)
-  }
-
-  for (const w of windows) {
-    for (const r of w.ranges) {
-      const step = r.slotMinutes || DEFAULT_SLOT_MINUTES
-      for (let m = r.startMinute; m < r.endMinute; m += step) set.add(m)
-    }
-  }
-  for (const row of rows) set.add(timeToMinutes(asLocalTime(row.localTime)))
-  return [...set].sort((a, b) => a - b)
-}
-
-function rowAtMinute(
-  rows: readonly AppointmentRow[],
-  doctorId: string,
-  minute: number,
-): AppointmentRow | null {
-  return (
-    rows.find(
-      (row) => row.doctorId === doctorId && timeToMinutes(asLocalTime(row.localTime)) === minute,
-    ) ?? null
-  )
-}
-
-export function DayNav({ localDate, basePath }: { readonly localDate: LocalDate; readonly basePath: string }) {
+export function DayNav({
+  localDate,
+  basePath,
+}: {
+  readonly localDate: LocalDate
+  readonly basePath: string
+}) {
   const previous = shiftDay(localDate, -1)
   const next = shiftDay(localDate, 1)
   const chip =

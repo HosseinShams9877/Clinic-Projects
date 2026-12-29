@@ -227,6 +227,8 @@ export interface StaffRowActionsProps {
       readonly endTime: string
       readonly slotMinutes: number
     }[]
+    /** The clinic's configured slot length, as the step a new range starts with. */
+    readonly defaultSlotMinutes?: number
   }
 }
 
@@ -399,6 +401,7 @@ export function StaffRowActions({ membership, grid, workingHours, shiftRanges }:
           doctorName={`${membership.user.firstName} ${membership.user.lastName}`}
           initial={workingHours.rows}
           initialRanges={shiftRanges?.rows ?? []}
+          defaultSlotMinutes={shiftRanges?.defaultSlotMinutes}
           onClose={() => setHoursOpen(false)}
           onDone={(outcome) => {
             if (outcome.ok) {

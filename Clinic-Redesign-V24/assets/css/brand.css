@@ -1,0 +1,37 @@
+/* ==========================================================================
+   brand.css — توکن‌های اختصاصی «کلینیک زیبایی»
+   این فایل بعد از theme.css بارگذاری می‌شود و فقط متغیرها را بازنویسی می‌کند.
+   برای ری‌برند، همین فایل را عوض کنید — هیچ فایل دیگری دست نمی‌خورد.
+   ========================================================================== */
+:root {
+  --brand:           #3D84B7;
+  --brand-btn:       #35759F;
+  --brand-600:       #35759F;
+  --brand-700:       #2A5E80;
+  --brand-300:       #9CC4DF;
+  --brand-100:       #DCEBF7;
+  --brand-50:        #EEF6FC;
+  --bg:              #F0F8FE;
+  --bg-alt:          #F8FBFE;
+  --surface-sunken:  #F2F8FD;
+  --line:            #E4EFF8;
+  --line-2:          #D4E4F1;
+  --ink:             #1C2B3A;
+  --ink-2:           #5B6B7C;
+  --ink-3:           #61788f;
+  --sidebar-dark:    #F4FAFE;
+  --sidebar-dark-2:  #EEF6FC;
+  --ok:              #2E9E6B;
+  --ok-bg:           #E9F8F0;
+  --warn:            #C08A1E;
+  --warn-bg:         #FEF8E9;
+  --danger:          #D4565C;
+  --danger-bg:       #FEF1F1;
+  --info:            #3D84B7;
+  --info-bg:         #E6F4FF;
+  --grad-a:          #E8F3FC;
+  --grad-b:          #DCEBF7;
+  --veil-1:          rgba(238,246,252,.08);
+  --veil-2:          rgba(229,241,250,.72);
+  --sh-brand:        0 8px 20px rgba(61,132,183,0.22);
+}

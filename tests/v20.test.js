@@ -1,0 +1,22 @@
+const assert=require('node:assert/strict'),C=require('../assets/js/clinic-engine'),V=require('../assets/js/clinic-domain-v7'),fs=require('fs'),vm=require('vm');
+const s=C.initial(),day=C.DAY,month=C.dateFa(day).slice(0,7);V.init(s);
+const doc=V.postPaymentPlan(s,{id:'v20-test-ap',kind:'payable',party:'آرمان سلامت',ref:'خرید آزمایشی',amount:12000000,day},[{amount:4000000,due:day,method:'نقدی',settled:true},{amount:4000000,due:C.addDay(day,2),method:'چک صیادی',settled:false},{amount:4000000,due:C.addDay(day,8),method:'چک صیادی',settled:false}],day);
+const ids=doc.schedule.map(x=>x.id),due=doc.schedule.map(x=>x.due);
+V.settleLine(s,'payable',doc.id+'~'+ids[1],1000000,day,'نقدی','پرداخت جزئی');
+assert.deepEqual(doc.schedule.map(x=>x.id),ids);assert.deepEqual(doc.schedule.map(x=>x.due),due);assert.equal(doc.schedule[1].paid,1000000);assert.equal(doc.paid,5000000);assert.equal(V.balance(doc),7000000);
+assert.throws(()=>V.settleLine(s,'payable',doc.id+'~'+ids[1],4000000,day,'نقدی'));
+const p=V.postPaymentPlan(s,{id:'v20-test-ar',kind:'receivable',party:s.patients[0].name,patient:s.patients[0].id,ref:'خدمات نمونه',amount:6000000,day},[{amount:6000000,due:day,method:'واریز در سررسید',settled:false}],day);
+V.recordCollection(s,p.id,{owner:s.staff[0].id,channel:'تماس تلفنی',outcome:'promise',next:day,time:'16:00',note:'قول پرداخت'});
+assert(V.collectionRows(s).find(x=>x.id===p.id).today);
+V.settleLine(s,'receivable',p.id+'~'+p.schedule[0].id,2000000,day,'واریز بانکی');
+assert.equal(V.collectionRows(s).find(x=>x.id===p.id).balance,4000000);
+const r=V.financialReport(s,month);assert.equal(r.received,2000000);assert.equal(r.paid,5000000);assert.equal(r.net,-3000000);assert.equal(r.profit,r.revenue-r.cost);assert.notEqual(r.received,r.revenue);
+V.settleLine(s,'receivable',p.id+'~'+p.schedule[0].id,4000000,day,'نقدی');let col=V.collectionRows(s).find(x=>x.id===p.id);assert.equal(col.status,'settled');assert.equal(col.history.length,1);assert.equal(V.balance(p),0);assert(V.financeRows(s,'receivable').some(x=>x.parentId===p.id&&!V.balance(x)));
+C.write(s);
+const source=fs.readFileSync(require.resolve('../assets/js/clinic-expansion.js'),'utf8');
+function render(page,body){let nodes=new Map(),node=k=>{if(!nodes.has(k))nodes.set(k,{innerHTML:'',value:'',style:{},classList:{add(){},remove(){},toggle(){}},querySelector:k2=>node(k+' '+k2),querySelectorAll:()=>[],addEventListener(){},focus(){},dataset:{}});return nodes.get(k)},root=node('root'),ctx={window:{Clinic:C,ClinicV7:V,addEventListener(){}},document:{body:{dataset:{cxRole:'admin',cxPage:page}},readyState:'loading',querySelector:k=>node(k),querySelectorAll:()=>[],addEventListener(){}},console,URL,URLSearchParams,location:{search:'',href:'http://localhost/admin/'+page+'.html'},setTimeout,clearTimeout,root};vm.runInNewContext(fs.readFileSync(require.resolve('../assets/js/doctor-data.js'),'utf8'),ctx);vm.runInNewContext(source.replace("if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();","root=globalThis.root;"+body),ctx);return root.innerHTML}
+for(let [page,txt] of [['receivables','در انتظار پرداخت'],['payables','معوق‌شده'],['debts','تاریخچه پیگیری'],['costs','خلاصه مالی']])assert(render(page,'render();').includes(txt),txt);
+for(let [tab,txt] of [['profit','صورت سود و زیان'],['cash','تراکنش‌های ثبت‌شده'],['breakdown','عملکرد مالی به تفکیک پزشکان']])assert(render('costs',"v20State.report.tab='"+tab+"';render();").includes(txt));
+assert(render('receivables',"v20State.receivable.tab='paid';render();").includes('تسویه‌شده'));
+assert(!source.includes("['installments','اقساط و چک‌ها']"));assert(source.includes("['debts','پیگیری مطالبات']"));
+console.log('PASS V20: four accounting pages, report tabs, collection lifecycle, dated cash flow, partial payment isolation and balanced ledger');

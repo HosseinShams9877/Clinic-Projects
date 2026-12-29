@@ -27,6 +27,8 @@ import {
   type ActionResult,
   type AbandonCycleInput,
 } from './actions'
+import type { StaffPanel } from '@/app/_shell/panel-paths'
+import { useStaffPanel } from '@/app/_shell/use-panel'
 import {
   BookingDialog,
   type CustomerOption,
@@ -34,14 +36,10 @@ import {
   type ServiceOption,
 } from '../_appointments/booking-dialog'
 
-const RECEPTION_PANEL = 'reception' as const
-const ADMIN_PANEL = 'admin' as const
-
 const REASON_OPTIONS = Object.entries(ABANDONMENT_REASON_LABELS).map(([value, label]) => ({
   value,
   label,
 }))
-
 
 export function RecordContactDialog({
   isOpen,
@@ -54,6 +52,7 @@ export function RecordContactDialog({
   entry: ContactListEntry
   onSuccess: () => void
 }) {
+  const PANEL = useStaffPanel()
   const [nextContactAt, setNextContactAt] = useState<string | null>(null)
   const [isPending, startTransition] = useTransition()
   const titleId = useId()
@@ -66,17 +65,17 @@ export function RecordContactDialog({
 
   if (!isOpen || typeof document === 'undefined') return null
 
-   const handleSubmit = () => {
+  const handleSubmit = () => {
     if (nextContactAt === null) return
     startTransition(async () => {
-      const outcome = await recordContactResultAction(RECEPTION_PANEL, entry.id, {
+      const outcome = await recordContactResultAction(PANEL, entry.id, {
         nextContactAt: nextContactAt,
         promiseDate: promiseDate, // 👈 پاس دادن تاریخ وعده
-        note: note,               // 👈 پاس دادن توضیحات
-        result: result,           // 👈 پاس دادن نتیجه
+        note: note, // 👈 پاس دادن توضیحات
+        result: result, // 👈 پاس دادن نتیجه
         contactMethod: contactMethod,
       })
-      
+
       if (outcome.ok) {
         onSuccess()
         onClose()
@@ -86,12 +85,12 @@ export function RecordContactDialog({
     })
   }
   return createPortal(
-    <div 
+    <div
       className="fixed inset-0 z-40 flex items-center justify-center bg-ink/40 p-4 backdrop-blur-sm text-right"
       dir="rtl"
       onClick={onClose}
     >
-      <div 
+      <div
         className="w-full max-w-[500px] rounded-2xl bg-surface shadow-2xl flex flex-col relative"
         onClick={(e) => e.stopPropagation()}
       >
@@ -107,27 +106,39 @@ export function RecordContactDialog({
               <p className="text-xs text-ink-2 mt-0.5">{entry.customerName}</p>
             </div>
           </div>
-          <button onClick={onClose} className="rounded-md p-1.5 text-ink-3 hover:bg-surface-2 hover:text-danger transition-colors">
+          <button
+            onClick={onClose}
+            className="rounded-md p-1.5 text-ink-3 hover:bg-surface-2 hover:text-danger transition-colors"
+          >
             <Icon name="close" size="compact" />
           </button>
         </div>
-        
+
         <div className="p-5 flex flex-col gap-4">
-          
           <div className="flex flex-col gap-2">
             <label className="text-sm font-semibold text-ink">روش تماس</label>
             <div className="flex gap-2">
-              <button 
-                type="button" 
-                onClick={() => setContactMethod('PHONE')} 
-                className={cx('flex-1 rounded-lg border px-3 py-2 text-sm transition-colors', contactMethod === 'PHONE' ? 'border-brand bg-brand-50 text-brand-700 font-semibold' : 'border-line-2 bg-surface text-ink-2 hover:bg-surface-2')}
+              <button
+                type="button"
+                onClick={() => setContactMethod('PHONE')}
+                className={cx(
+                  'flex-1 rounded-lg border px-3 py-2 text-sm transition-colors',
+                  contactMethod === 'PHONE'
+                    ? 'border-brand bg-brand-50 text-brand-700 font-semibold'
+                    : 'border-line-2 bg-surface text-ink-2 hover:bg-surface-2',
+                )}
               >
                 تماس تلفنی
               </button>
-              <button 
-                type="button" 
-                onClick={() => setContactMethod('SMS')} 
-                className={cx('flex-1 rounded-lg border px-3 py-2 text-sm transition-colors', contactMethod === 'SMS' ? 'border-brand bg-brand-50 text-brand-700 font-semibold' : 'border-line-2 bg-surface text-ink-2 hover:bg-surface-2')}
+              <button
+                type="button"
+                onClick={() => setContactMethod('SMS')}
+                className={cx(
+                  'flex-1 rounded-lg border px-3 py-2 text-sm transition-colors',
+                  contactMethod === 'SMS'
+                    ? 'border-brand bg-brand-50 text-brand-700 font-semibold'
+                    : 'border-line-2 bg-surface text-ink-2 hover:bg-surface-2',
+                )}
               >
                 پیامک
               </button>
@@ -135,9 +146,9 @@ export function RecordContactDialog({
           </div>
 
           <Field label="نتیجه تماس">
-            <select 
-              value={result} 
-              onChange={e => setResult(e.target.value)}
+            <select
+              value={result}
+              onChange={(e) => setResult(e.target.value)}
               className="w-full rounded-lg border border-line-2 bg-surface px-3 py-2 text-sm"
             >
               <option value="PROMISE_TO_PAY">وعده پرداخت</option>
@@ -169,28 +180,31 @@ export function RecordContactDialog({
           </div>
 
           <label className="flex items-center gap-2 cursor-pointer mt-1">
-            <input 
-              type="checkbox" 
-              checked={createReminder} 
-              onChange={e => setCreateReminder(e.target.checked)}
+            <input
+              type="checkbox"
+              checked={createReminder}
+              onChange={(e) => setCreateReminder(e.target.checked)}
               className="size-4 rounded border-line-2 text-brand focus:ring-brand"
             />
             <span className="text-sm font-semibold text-ink">ایجاد یادآور برای این پیگیری</span>
           </label>
-
         </div>
 
         <div className="flex justify-end gap-2 border-t border-line bg-surface-2 px-5 py-4 shrink-0 rounded-b-2xl">
           <Button variant="ghost" onClick={onClose} disabled={isPending}>
             {CYCLES_PAGE.actions.cancel}
           </Button>
-          <Button variant="primary" onClick={handleSubmit} disabled={isPending || nextContactAt === null}>
+          <Button
+            variant="primary"
+            onClick={handleSubmit}
+            disabled={isPending || nextContactAt === null}
+          >
             {isPending ? 'در حال ثبت...' : CYCLES_PAGE.actions.confirm}
           </Button>
         </div>
       </div>
     </div>,
-    document.body
+    document.body,
   )
 }
 
@@ -219,6 +233,7 @@ export function ContactListActions({
   slotMinutes,
   onOpenContactResult,
 }: ContactListActionsProps) {
+  const PANEL = useStaffPanel()
   const [pending, startTransition] = useTransition()
   const [answer, setAnswer] = useState<FormAnswer | null>(null)
   const [abandonOn, setAbandonOn] = useState(false)
@@ -242,7 +257,7 @@ export function ContactListActions({
         {services !== undefined && customers !== undefined ? (
           <BookingDialog
             variant="book"
-            panel={RECEPTION_PANEL}
+            panel={PANEL}
             triggerLabel={CYCLES_PAGE.actions.book}
             triggerVariant="primary"
             triggerSize="small"
@@ -280,7 +295,7 @@ export function ContactListActions({
       {abandonOn ? (
         <AbandonCycleDialog
           cycleId={entry.id}
-          panel={RECEPTION_PANEL}
+          panel={PANEL}
           onDone={() => setAbandonOn(false)}
           onAnswer={setAnswer}
         />
@@ -299,6 +314,7 @@ export interface OversightActionsProps {
 }
 
 export function OversightActions({ cycleId, status }: OversightActionsProps) {
+  const PANEL = useStaffPanel()
   const [pending, startTransition] = useTransition()
   const [answer, setAnswer] = useState<FormAnswer | null>(null)
   const [askingComplete, setAskingComplete] = useState(false)
@@ -317,7 +333,7 @@ export function OversightActions({ cycleId, status }: OversightActionsProps) {
               loading={pending}
               onClick={() => {
                 startTransition(async () => {
-                  const outcome = await completeCycleAction(ADMIN_PANEL, cycleId)
+                  const outcome = await completeCycleAction(PANEL, cycleId)
                   if (outcome.ok) {
                     setAskingComplete(false)
                     return
@@ -328,7 +344,12 @@ export function OversightActions({ cycleId, status }: OversightActionsProps) {
             >
               {CYCLES_PAGE.actions.completeConfirmYes}
             </Button>
-            <Button size="small" variant="ghost" disabled={pending} onClick={() => setAskingComplete(false)}>
+            <Button
+              size="small"
+              variant="ghost"
+              disabled={pending}
+              onClick={() => setAskingComplete(false)}
+            >
               {CYCLES_PAGE.actions.cancel}
             </Button>
           </span>
@@ -366,7 +387,7 @@ export function OversightActions({ cycleId, status }: OversightActionsProps) {
       {abandonOn ? (
         <AbandonCycleDialog
           cycleId={cycleId}
-          panel={ADMIN_PANEL}
+          panel={PANEL}
           onDone={() => setAbandonOn(false)}
           onAnswer={setAnswer}
         />
@@ -386,7 +407,7 @@ function AbandonCycleDialog({
   onAnswer,
 }: {
   readonly cycleId: string
-  readonly panel: 'reception' | 'admin'
+  readonly panel: StaffPanel
   readonly onDone: () => void
   readonly onAnswer: (answer: FormAnswer | null) => void
 }) {
@@ -454,7 +475,13 @@ function AbandonCycleDialog({
           <Button variant="ghost" onClick={onDone} disabled={pending}>
             {CYCLES_PAGE.actions.cancel}
           </Button>
-          <Button type="submit" form={ABANDON_FORM_ID} variant="danger" loading={pending} disabled={reason === null}>
+          <Button
+            type="submit"
+            form={ABANDON_FORM_ID}
+            variant="danger"
+            loading={pending}
+            disabled={reason === null}
+          >
             {CYCLES_PAGE.actions.abandonConfirmYes}
           </Button>
         </footer>

@@ -75,6 +75,43 @@ export async function recordFollowUp(args: {
   })
 }
 
+/**
+ * Toggle 4 — «منشی بتواند سررسید بدهی را جابه‌جا کند» — as a guard.
+ *
+ * The toggle is about the desk's authority, so it binds the secretary and nobody
+ * else: a manager moves a due date whatever the switch says. Every path that moves a
+ * due date calls this — the debt's own reschedule below, and the two installment edits
+ * in `_debts/actions.ts` — so the switch cannot be honoured on one screen and ignored
+ * on the next.
+ *
+ * @throws DomainError, as `debt.cannotMoveDueDate` — a secretary, with toggle 4 off.
+ */
+export async function assertMayMoveDueDate(args: {
+  readonly tx: TransactionClient
+  readonly ctx: TenantContext
+}): Promise<void> {
+  if (args.ctx.role !== Role.Secretary) return
+
+  const settings = await readDebtSettings(args.tx, args.ctx.tenantId)
+  if (!settings.secretaryCanMoveDueDate) {
+    throw new DomainError('The secretary may not move a due date', {
+      messageKey: 'debt.cannotMoveDueDate',
+    })
+  }
+}
+
+/**
+ * «جابه‌جایی سررسید» — the customer promised a day, and the debt is due on it.
+ *
+ * Writes `debtDueDateOverride`, which is the column every reader of a debt's due date
+ * takes first (`lib/buckets.effectiveDueInstant`, and through it the debt lists, the
+ * audience evaluators and the debt notifications). The promised day is also when the
+ * desk next has a reason to call, so `debtNextContactAt` moves with it.
+ *
+ * @throws PermissionError — no `follow_up_debt`.
+ * @throws NotFoundError — the appointment is not in this tenant.
+ * @throws DomainError — the debt is settled, or the desk may not move the date.
+ */
 export async function rescheduleDueDate(args: {
   readonly tx: TransactionClient
   readonly ctx: TenantContext
@@ -91,24 +128,20 @@ export async function rescheduleDueDate(args: {
     })
   }
 
-  const settings = await readDebtSettings(args.tx, args.ctx.tenantId)
-  if (args.ctx.role === Role.Secretary && !settings.secretaryCanMoveDueDate) {
-    throw new DomainError('The secretary may not move a due date', {
-      messageKey: 'debt.cannotMoveDueDate',
-    })
-  }
+  await assertMayMoveDueDate({ tx: args.tx, ctx: args.ctx })
 
   await assertStillOwed(args.tx, args.ctx.tenantId, args.appointmentId)
 
   await args.tx.appointment.update({
     where: { id: appointment.id },
     data: {
+      debtDueDateOverride: args.dueDate,
       debtNextContactAt: args.dueDate,
     },
   })
 }
 
-/** 
+/**
  * تابع جدید برای خواندن تمام پیگیری‌های یک نوبت
  */
 export async function getFollowUpsForAppointment(args: {

@@ -51,8 +51,10 @@ import type { CycleRow } from '@/modules/cycles'
 import { customerMessageHistory } from '@/modules/messages'
 import { DoctorNoteForm, ProfileEdit } from '@/app/_customers/profile-forms'
 import { ProgressBar } from '@/app/_components/ProgressBar'
-import { requireStaffPanel } from '@/app/_shell/session'
-import { customerDebtFollowUps } from '@/modules/debts'
+import { Permission } from '@/core/constants'
+import { requirePanelPermission } from '@/app/_shell/session'
+import { customerDebtFollowUps, readDebtSettings } from '@/modules/debts'
+import { isPastDueWithGrace } from '@/app/_customers/installment-overdue'
 import { CollapsibleCard } from '@/app/_customers/CollapsibleCard'
 import { InternalNotesTab } from '@/app/_customers/internal-notes-tab'
 
@@ -69,7 +71,10 @@ export default async function CustomerProfilePage({
   readonly params: Promise<{ readonly id: string }>
   readonly searchParams: Promise<{ readonly [key: string]: string | string[] | undefined }>
 }) {
-  const session = await requireStaffPanel('admin')
+  const session = await requirePanelPermission(
+    'admin',
+    Permission.ViewAllCustomers,
+  )
   const { id } = await params
   const query = await searchParams
   const tab = tabFromParam(query.tab)
@@ -137,6 +142,13 @@ export default async function CustomerProfilePage({
     
   const MIDNIGHT = fromClockParts({ hour: 0, minute: 0 })
 
+  // The clinic's debt grace days (settings, booking tab): a stage turns overdue only
+  // once the grace period after its due date has passed too, as on the debts list.
+  const { debtGraceDays } = await runInTenantScope(session.permissions, prisma(), (tx) =>
+    readDebtSettings(tx, session.tenantId),
+  )
+  const overdueNow = realClock()
+
   const installmentsData: InstallmentRow[] = installments.map((inst: any) => {
     const instPayments = inst.payments || []
     const paidAmount = instPayments.reduce((sum: bigint, p: any) => sum + p.amount + (p.discountAmount || 0n), 0n)
@@ -165,10 +177,19 @@ export default async function CustomerProfilePage({
     // منشی بهره می‌برند (effectiveDueInstant / effectiveAmount): فقط تا زمانی که چیزی
     // پرداخت نشده سررسید و مبلغِ دستی کاربر اعمال می‌شود؛ بعد از پرداخت، تاریخ و مبلغ
     // استاندارد (سررسید لنگرخورده + تعداد پرداختی × بازه) دیده می‌شود.
+    const standardDueAt = finalDueAt
     finalDueAt = effectiveDueInstant(inst.note, paidAmount, finalDueAt, MIDNIGHT)
     stageAmount = effectiveAmount(inst.note, paidAmount, inst.amount)
 
-    const isOverdue = paidAmount < (inst.totalPlanAmount || inst.amount) && !paidAt && finalDueAt < new Date()
+    const isOverdue =
+      paidAmount < (inst.totalPlanAmount || inst.amount) &&
+      !paidAt &&
+      isPastDueWithGrace({
+        standardDueAt,
+        shownDueAt: finalDueAt,
+        graceDays: debtGraceDays,
+        now: overdueNow,
+      })
 
     return {
       id: inst.id,

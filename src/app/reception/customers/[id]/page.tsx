@@ -39,8 +39,11 @@ import {
   getCustomerNotes,
 } from '@/modules/customers'
 import { APPOINTMENT_STATUS_LABELS } from '@/modules/appointments'
-import { requireStaffPanel } from '@/app/_shell/session'
-import { customerDebtFollowUps } from '@/modules/debts'
+import { Permission } from '@/core/constants'
+import { can } from '@/modules/roles-permissions'
+import { requirePanelPermission } from '@/app/_shell/session'
+import { customerDebtFollowUps, readDebtSettings } from '@/modules/debts'
+import { isPastDueWithGrace } from '@/app/_customers/installment-overdue'
 import { customerCycles, CYCLE_STATUS_LABELS } from '@/modules/cycles' // 👈 ایمپورت اصلاح شد
 import { PAYMENT_KIND_LABELS, PAYMENT_METHOD_LABELS } from '@/modules/payments'
 import { customerMessageHistory } from '@/modules/messages'
@@ -68,7 +71,13 @@ export default async function ReceptionCustomerDetailPage({
   readonly params: Promise<{ readonly id: string }>
   readonly searchParams: Promise<{ readonly [key: string]: string | string[] | undefined }>
 }) {
-  const session = await requireStaffPanel('reception')
+  const session = await requirePanelPermission(
+    'reception',
+    Permission.ViewAllCustomers,
+    Permission.ViewOwnCustomerRecords,
+  )
+  // Money is `view_debts`'s: without it the profile is the clinical file only.
+  const showMoney = can(session.permissions, Permission.ViewDebts)
   const { id } = await params
   const query = await searchParams
   const tab = tabFromParam(query.tab)
@@ -155,6 +164,13 @@ export default async function ReceptionCustomerDetailPage({
 
   const totalPaidOnInstallments = installments.reduce((sum: bigint, inst: any) => sum + (inst.paidAmount || 0n), 0n)
     
+  // The clinic's debt grace days (settings, booking tab): a stage turns overdue only
+  // once the grace period after its due date has passed too, as on the debts list.
+  const { debtGraceDays } = await runInTenantScope(session.permissions, prisma(), (tx) =>
+    readDebtSettings(tx, session.tenantId),
+  )
+  const overdueNow = realClock()
+
   const installmentsData: InstallmentRow[] = installments.map((inst: any) => {
     const paidAmount = inst.paidAmount || 0n
     const totalPlan = inst.totalPlanAmount || inst.amount
@@ -180,10 +196,19 @@ export default async function ReceptionCustomerDetailPage({
     // منشی بهره می‌برند (effectiveDueInstant / effectiveAmount): فقط تا زمانی که چیزی
     // پرداخت نشده سررسید و مبلغِ دستی کاربر اعمال می‌شود؛ بعد از پرداخت، تاریخ و مبلغ
     // استاندارد (سررسید لنگرخورده + تعداد پرداختی × بازه) دیده می‌شود.
+    const standardDueAt = finalDueAt
     finalDueAt = effectiveDueInstant(inst.note, paidAmount, finalDueAt, MIDNIGHT)
     stageAmount = effectiveAmount(inst.note, paidAmount, inst.amount)
 
-    const isOverdue = paidAmount < totalPlan && !paidAt && finalDueAt < new Date()
+    const isOverdue =
+      paidAmount < totalPlan &&
+      !paidAt &&
+      isPastDueWithGrace({
+        standardDueAt,
+        shownDueAt: finalDueAt,
+        graceDays: debtGraceDays,
+        now: overdueNow,
+      })
 
     return {
       id: inst.id,
@@ -284,6 +309,7 @@ export default async function ReceptionCustomerDetailPage({
       {/* نوار تب‌ها */}
       <div className="w-full overflow-x-auto pb-1">
         <CustomerTabs
+          showPayments={showMoney}
           basePath={basePath}
           active={tab}
           summaryLabel={RECEPTION_CUSTOMERS.tabs.summary}
@@ -311,7 +337,7 @@ export default async function ReceptionCustomerDetailPage({
         </div>
       )}
 
-      {tab === 'payments' && (
+      {tab === 'payments' && showMoney && (
         <div className="w-full min-w-0">
           <PaymentsTab
             customerId={profile.id}
@@ -373,6 +399,8 @@ export default async function ReceptionCustomerDetailPage({
               icon="treatment"
               tone="bg-ok-bg text-ok"
             />
+            {showMoney ? (
+              <>
             <KpiTile
               label="مانده بدهی"
               value={formatMoney(balance)}
@@ -385,6 +413,8 @@ export default async function ReceptionCustomerDetailPage({
               icon="payment"
               tone="bg-brand-50 text-brand"
             />
+              </>
+            ) : null}
           </div>
 
           {/* محتوای اصلی + سایدبار */}
@@ -417,6 +447,7 @@ export default async function ReceptionCustomerDetailPage({
                 />
               </CollapsibleCard>
 
+              {showMoney ? (
               <CollapsibleCard title="تاریخچه پرداخت‌ها">
                 <PaymentHistory
                   rows={profile.payments.slice(0, 10)}
@@ -425,6 +456,7 @@ export default async function ReceptionCustomerDetailPage({
                   hrefFor={() => basePath}
                 />
               </CollapsibleCard>
+              ) : null}
 
               <CollapsibleCard title="پیگیری‌های انجام شده" note={`${toPersianDigits(followUps.length)} مورد`}>
                 <FollowUpsList rows={followUps} />

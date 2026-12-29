@@ -64,7 +64,7 @@ import {
   monthName,
   toPersianDigits,
 } from '@/core/localization'
-import { AudienceGroupKey, AcquisitionSource, isMember } from '@/core/constants'
+import { AudienceGroupKey, AcquisitionSource, isMember, Permission } from '@/core/constants'
 import { ACQUISITION_SOURCE_LABELS } from '@/modules/customers'
 import { AUDIENCE_GROUP_LABELS, evaluateGroup } from '@/modules/audience-groups'
 import { readNewCustomersThisMonth } from '@/modules/dashboard'
@@ -76,7 +76,7 @@ import { CUSTOMERS_PAGE } from '@/app/catalog'
 import { loadCustomersList } from '@/app/_customers/page-data'
 import { CustomerSearchForm, CUSTOMER_QUERY_PARAM } from '@/app/_customers/customers-search'
 import { Pagination, paginate, pageFromParam } from '@/app/_components/Pagination'
-import { requireStaffPanel } from '@/app/_shell/session'
+import { requirePanelPermission } from '@/app/_shell/session'
 
 import { AddCustomerDialog } from './_components/AddCustomerDialog'
 import { ExportButton } from './_components/ExportButton'
@@ -118,7 +118,7 @@ export default async function AdminCustomersPage({
 }: {
   readonly searchParams: PageSearchParams
 }) {
-  const session = await requireStaffPanel('admin')
+  const session = await requirePanelPermission('admin', Permission.ViewAllCustomers)
   const params = await searchParams
   const query = asString(params[CUSTOMER_QUERY_PARAM])
   const group = groupFromParam(params[GROUP_PARAM])

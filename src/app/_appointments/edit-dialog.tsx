@@ -77,7 +77,9 @@ export function EditDialog(props: EditDialogProps) {
     values.doctorId,
   )
 
-  function fetchSlots(doctorId: string, localDate: LocalDate): void {
+  // The service is part of the question: a time is free only when the session's whole
+  // length fits, and a longer service leaves fewer of them.
+  function fetchSlots(doctorId: string, localDate: LocalDate, serviceId: string): void {
     if (doctorId === '') {
       setSlotsLoading(false)
       setSlots([])
@@ -92,6 +94,7 @@ export function EditDialog(props: EditDialogProps) {
       doctorId,
       localDate,
       props.appointmentId,
+      serviceId === '' ? undefined : serviceId,
     ).then((outcome) => {
       if (requestRef.current !== request) return
       setSlotsLoading(false)
@@ -111,7 +114,7 @@ export function EditDialog(props: EditDialogProps) {
           setResult(null)
           setSlots(null)
           setOpen(true)
-          fetchSlots(initial.doctorId, initial.localDate)
+          fetchSlots(initial.doctorId, initial.localDate, initial.serviceId)
         }}
       >
         {EDIT_POPUP.trigger}
@@ -173,7 +176,7 @@ export function EditDialog(props: EditDialogProps) {
               onChange={(event) => {
                 const doctorId = event.target.value
                 setValues({ ...values, doctorId, localTime: '' })
-                fetchSlots(doctorId, values.localDate)
+                fetchSlots(doctorId, values.localDate, values.serviceId)
               }}
             >
               <option value="">{SLOT_PICKER.doctorFirst}</option>
@@ -189,7 +192,11 @@ export function EditDialog(props: EditDialogProps) {
             <select
               className={CONTROL_CLASSES}
               value={values.serviceId}
-              onChange={(event) => setValues({ ...values, serviceId: event.target.value })}
+              onChange={(event) => {
+                const serviceId = event.target.value
+                setValues({ ...values, serviceId })
+                fetchSlots(values.doctorId, values.localDate, serviceId)
+              }}
             >
               <option value="">{EDIT_POPUP.chooseService}</option>
               {offeredServices.map((option) => (
@@ -213,7 +220,7 @@ export function EditDialog(props: EditDialogProps) {
                   aria-pressed={day === values.localDate}
                   onClick={() => {
                     setValues({ ...values, localDate: day, localTime: '' })
-                    fetchSlots(values.doctorId, day)
+                    fetchSlots(values.doctorId, day, values.serviceId)
                   }}
                   className={cx(
                     'flex flex-col items-center gap-0.5 rounded-md border px-2 py-2 text-xs transition-all',

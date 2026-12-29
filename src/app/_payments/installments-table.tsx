@@ -11,6 +11,8 @@ import { overrideAmountInNote, overrideDueInNote } from '@/app/_payments/install
 import { deleteInstallmentAction } from '@/app/_debts/actions'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Pagination } from '@/app/_components/Pagination'
+import { Permission } from '@/core/constants'
+import { useCan } from '@/app/_shell/capabilities'
 
 import { FollowUpDialog as AdminFollowUpDialog } from '@/app/admin/debts/_components/FollowUpDialog'
 import { FollowUpDialog as ReceptionFollowUpDialog } from '@/app/reception/debts/_components/FollowUpDialog'
@@ -59,6 +61,9 @@ export function InstallmentsTable({
   const [selectedInstallment, setSelectedInstallment] = useState<InstallmentRow | null>(null)
   const [followUpRow, setFollowUpRow] = useState<InstallmentRow | null>(null)
   const [isPending, startTransition] = useTransition()
+  // Each button is a permission's, in whichever panel the table is drawn.
+  const mayPay = useCan(Permission.RecordPayment)
+  const mayFollowUp = useCan(Permission.FollowUpDebt)
 
   const FollowUpDialog = panel === 'reception' ? ReceptionFollowUpDialog : AdminFollowUpDialog
 
@@ -259,6 +264,7 @@ export function InstallmentsTable({
                     
                     <td className="px-4 py-4">
                       <div className="flex items-center gap-1.5">
+                        {mayPay ? (
                         <button 
                           onClick={() => {
                             setSelectedInstallment({
@@ -270,7 +276,9 @@ export function InstallmentsTable({
                         >
                           {ADMIN_INSTALLMENTS.table.payButton}
                         </button>
+                        ) : null}
                         
+                        {mayFollowUp ? (
                         <button 
                           type="button"
                           onClick={() => setFollowUpRow(row)} 
@@ -279,7 +287,10 @@ export function InstallmentsTable({
                         >
                           <Icon name="phone" size="compact" />
                         </button>
+                        ) : null}
 
+                        {mayPay ? (
+                        <>
                         <EditInstallmentDialog 
                           installmentId={row.id}
                           appointmentId={row.appointmentId}
@@ -302,6 +313,8 @@ export function InstallmentsTable({
                         >
                           <Icon name="remove" size="compact" />
                         </button>
+                        </>
+                        ) : null}
                       </div>
                     </td>
                   </tr>

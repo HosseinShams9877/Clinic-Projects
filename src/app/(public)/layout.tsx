@@ -22,7 +22,7 @@ import { realClock } from '@/core/lib/clock'
 import { resolveTenantId } from '@/app/_shell/tenant'
 import { asTenantId } from '@/core/types'
 
-import { PUBLIC_LAYOUT, type PublicNavLink } from '@/modules/public-site'
+import { PUBLIC_LAYOUT, publicHoursText, type PublicNavLink } from '@/modules/public-site'
 import { PublicHeader } from '@/app/_public/header'
 import { PublicFooter } from '@/app/_public/footer'
 
@@ -51,7 +51,12 @@ export default async function PublicLayout({ children }: { readonly children: Re
         aria={PUBLIC_LAYOUT.aria}
       />
       <main className="flex-1">{children}</main>
-      <PublicFooter facts={PUBLIC_LAYOUT.footer} clinic={clinic} nav={NAV_LINKS} year={realClock().getFullYear()} />
+      <PublicFooter
+        facts={{ ...PUBLIC_LAYOUT.footer, hours: clinic?.hours ?? PUBLIC_LAYOUT.footer.hours }}
+        clinic={clinic}
+        nav={NAV_LINKS}
+        year={realClock().getFullYear()}
+      />
     </div>
   )
 }
@@ -63,13 +68,30 @@ export default async function PublicLayout({ children }: { readonly children: Re
  * would re-resolve it from a session nobody holds. A tenant with no clinics is a
  * tenant whose public facts are absent, and `null` is what the header and footer
  * render around.
+ *
+ * A tenant with several clinics shows the **oldest** active one — the clinic the
+ * tenant was set up with — so the name in the header does not depend on the order the
+ * database happens to return rows in. `hours` is that clinic's own «ساعات کاری»
+ * shifts as one line, and the catalog's sentence only when it has none.
  */
 async function clinicFacts(tenantId: Awaited<ReturnType<typeof resolveTenantId>>) {
   if (tenantId === null) return null
   const row = await unscopedPrisma().clinic.findFirst({
     where: { tenantId, isActive: true },
-    select: { name: true, phone: true, address: true },
+    orderBy: { createdAt: 'asc' },
+    select: {
+      name: true,
+      phone: true,
+      address: true,
+      shifts: { select: { weekday: true, startTime: true, endTime: true } },
+    },
   })
   if (row === null) return null
-  return { tenantId: asTenantId(tenantId), ...row }
+  return {
+    tenantId: asTenantId(tenantId),
+    name: row.name,
+    phone: row.phone,
+    address: row.address,
+    hours: publicHoursText(row.shifts, PUBLIC_LAYOUT.footer.hours),
+  }
 }

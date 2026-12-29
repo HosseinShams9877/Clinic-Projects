@@ -40,23 +40,21 @@ import {
   formatNumber,
   formatTime,
   jalaliWeekday,
-  minutesToTime,
-  timeToMinutes,
   todayLocalDate,
 } from '@/core/localization'
 import { realClock } from '@/core/lib/clock'
 import { fromUtcInstant } from '@/core/localization'
 
 import { requireStaffPanel } from '@/app/_shell/session'
+import { Permission } from '@/core/constants'
+import { can } from '@/modules/roles-permissions'
 
 import { clinicDay, doctorWindowsOnDay, unrecordedCartable } from '@/modules/appointments'
 import { contactList as debtContactList } from '@/modules/debts'
 import { todaysReminders } from '@/modules/notifications'
 
 import { PANEL_HOMES, RECEPTION_DESK, RECEPTION_APPOINTMENTS } from '@/app/catalog'
-import {
-  type ReminderCard,
-} from '@/app/_appointments/page-data'
+import { buildFreeSlots, loadDayHoliday, type ReminderCard } from '@/app/_appointments/page-data'
 import { RemindersPanel } from '@/app/_appointments/reminders-panel'
 import { FreeSlotsCard, type FreeSlot } from './_components/free-slots-card'
 import { KpiRow } from './_components/kpi-row'
@@ -78,8 +76,16 @@ export default async function DeskPage() {
         clinicDay({ tx, ctx: session.permissions, clinicId: null, localDate: today }),
         unrecordedCartable({ tx, tenantId: session.tenantId }),
         todaysReminders(tx, session.tenantId, now),
-        debtContactList({ tx, ctx: session.permissions, now }),
-        doctorWindowsOnDay({ tx, tenantId: session.tenantId, clinicId: null, weekday: jalaliWeekday(today) }),
+        // The debts card is `view_debts`'s; a desk without it still has its day.
+        can(session.permissions, Permission.ViewDebts)
+          ? debtContactList({ tx, ctx: session.permissions, now })
+          : Promise.resolve(null),
+        doctorWindowsOnDay({
+          tx,
+          tenantId: session.tenantId,
+          clinicId: null,
+          weekday: jalaliWeekday(today),
+        }),
       ])
 
       // ── The KPI numbers ─────────────────────────────────────────────────
@@ -87,11 +93,10 @@ export default async function DeskPage() {
         (row) => row.status !== 'CANCELLED' && row.status !== 'RESCHEDULED',
       ).length
 
-      const overdueDebts = [
-        ...debtBuckets.overdue30,
-        ...debtBuckets.overdue7,
-        ...debtBuckets.overdue,
-      ]
+      const overdueDebts =
+        debtBuckets === null
+          ? []
+          : [...debtBuckets.overdue30, ...debtBuckets.overdue7, ...debtBuckets.overdue]
       const debtTotalRial = overdueDebts.reduce((sum, row) => sum + row.balance, 0n)
       const debtorsCount = overdueDebts.length
 
@@ -179,30 +184,21 @@ export default async function DeskPage() {
       }
 
       // ── The free slots ──────────────────────────────────────────────────
+      // The grid's own map, so the card and the grid cannot disagree: each doctor's
+      // day at their own step (the clinic's configured slot length, or the doctor's
+      // range step), a time gone when any live row overlaps it, and nothing at all on
+      // a holiday the clinic keeps closed.
+      const holiday = await loadDayHoliday(tx, session.tenantId, today)
+      const freeByDoctorId = buildFreeSlots({
+        windows,
+        rows: [...dayAppointments, ...unrecorded.filter((row) => row.localDate === today)],
+        closed: holiday !== null && !holiday.bookable,
+      })
       const freeSlots: FreeSlot[] = []
       for (const window of windows) {
-        const taken = new Set(
-          dayAppointments
-            .filter((row) => row.doctorId === window.id)
-            .map((row) => timeToMinutes(asLocalTime(row.localTime))),
-        )
-        let found: number | null = null
-        for (const range of window.ranges) {
-          for (let minute = range.startMinute; minute < range.endMinute; minute += 30) {
-            if (!taken.has(minute)) {
-              found = minute
-              break
-            }
-          }
-          if (found !== null) break
-        }
-        if (found !== null) {
-          freeSlots.push({
-            time: minutesToTime(found),
-            doctorName: window.name,
-            href: '/reception/appointments',
-          })
-        }
+        const time = freeByDoctorId[window.id]?.[0]
+        if (time === undefined) continue
+        freeSlots.push({ time, doctorName: window.name, href: '/reception/appointments' })
       }
 
       const dateLabel = formatDate(today, 'long')

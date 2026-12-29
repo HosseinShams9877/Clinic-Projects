@@ -99,6 +99,9 @@ model Tenant {
    injectionRecords  InjectionRecord[]
    debtFollowUps DebtFollowUp[]
    internalNotes InternalNote[]
+  chatFaqs            ChatFaq[]
+  chatMissedQuestions ChatMissedQuestion[]
+  chatBoxSettings     ChatBoxSettings?
 
   @@map("tenants")
 }
@@ -1229,4 +1232,64 @@ model InternalNote {
 
   @@index([tenantId, customerId, createdAt(sort: Desc)])
   @@map("internal_notes")
+}
+
+// A question and its answer for the public chat box. `question` holds one phrasing
+// per line: the first is the title, the rest are other ways a visitor asks it.
+// `status` is PENDING, PUBLISHED or REJECTED: the chat box answers only from
+// PUBLISHED rows, and a row a secretary proposes waits as PENDING until someone who
+// may publish reviews it. `searchText` is the folded title, which keeps one tenant
+// from holding the same question twice. Tenant-scoped; its RLS policy is in
+// `prisma/migrations-pg/`.
+model ChatFaq {
+  id           String    @id @default(cuid())
+  tenantId     String
+  tenant       Tenant    @relation(fields: [tenantId], references: [id])
+  question     String
+  answer       String
+  searchText   String
+  status       String    @default("PENDING")
+  createdById  String?
+  reviewedById String?
+  reviewedAt   DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@unique([tenantId, searchText], map: "chatfaq_tenant_text_key")
+  @@index([tenantId, status], map: "chatfaq_tenant_status_idx")
+  @@map("chat_faqs")
+}
+
+// A visitor's question the chat box had no answer for, kept so the desk can write
+// one. One row per folded question, with a count and the last time it was asked.
+// Tenant-scoped; its RLS policy is in `prisma/migrations-pg/`.
+model ChatMissedQuestion {
+  id          String   @id @default(cuid())
+  tenantId    String
+  tenant      Tenant   @relation(fields: [tenantId], references: [id])
+  question    String
+  searchText  String
+  askedCount  Int      @default(1)
+  lastAskedAt DateTime
+  createdAt   DateTime @default(now())
+
+  @@unique([tenantId, searchText], map: "chatmiss_tenant_text_key")
+  @@index([tenantId, lastAskedAt(sort: Desc)], map: "chatmiss_tenant_asked_idx")
+  @@map("chat_missed_questions")
+}
+
+// The public chat box's own settings row. It is a table of its own, and not a
+// column on `tenant_settings`, so that a database this migration has not reached
+// yet still answers every other read of the settings row. `supportPhone` is the
+// number a visitor gets when the chat box has no answer; NULL is the active
+// clinic's own `phone`. Tenant-scoped; its RLS policy is in `prisma/migrations-pg/`.
+model ChatBoxSettings {
+  id           String   @id @default(cuid())
+  tenantId     String   @unique
+  tenant       Tenant   @relation(fields: [tenantId], references: [id])
+  supportPhone String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@map("chat_box_settings")
 }

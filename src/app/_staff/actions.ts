@@ -35,6 +35,7 @@ import type { TenantContext } from '@/core/tenant'
 import { realClock } from '@/core/lib/clock'
 import { isAppError } from '@/core/types'
 import { Permission, isMember } from '@/core/constants'
+import { requirePermission } from '@/modules/roles-permissions'
 import {
   activateMembership,
   approveLeaveRequest,
@@ -55,11 +56,9 @@ import { removeFile, storeFile, type StoredFile } from '@/modules/storage'
 
 import { moduleFailureMessage } from '@/app/_shared/module-failure'
 import { STAFF_PAGE } from '@/app/catalog'
-import type { Panel } from '@/app/_shell/navigation'
-import { resolveStaffPanel } from '@/app/_shell/session'
+import { revalidatePanelShells, revalidatePanels } from '@/app/_shell/panel-paths'
+import { resolveAnyStaffPanel } from '@/app/_shell/session'
 
-/** The staff page's own panel, which the manager column holds. */
-const STAFF_PANEL: Panel = 'admin'
 
 /** The answer every form reads: a done, or a sentence about why it was not done. */
 export type ActionResult = { readonly ok: true } | { readonly ok: false; readonly message: string }
@@ -146,7 +145,7 @@ export async function updateMembershipPermissionsAction(
   membershipId: string,
   input: PermissionsInput,
 ): Promise<ActionResult> {
-  const session = await resolveStaffPanel(STAFF_PANEL)
+  const session = await resolveAnyStaffPanel()
   const [granted, revoked] = asPermissions(input)
 
   const result = await runInTenantScope(session.permissions, prisma(), async (tx) => {
@@ -313,8 +312,7 @@ export async function setDoctorShiftRangesAction(input: WorkingHoursInput): Prom
   })
   if (!('succeeded' in result)) return result
   revalidateStaff()
-  revalidatePath('/admin/appointments')
-  revalidatePath('/reception/appointments')
+  revalidatePanels('appointments')
   revalidatePath('/doctor')
   return { ok: true }
 }
@@ -343,9 +341,14 @@ export async function uploadStaffAvatarAction(
   membershipId: string,
   input: StaffAvatarInput,
 ): Promise<UploadResult> {
-  const session = await resolveStaffPanel(STAFF_PANEL).catch(() => null)
+  const session = await resolveAnyStaffPanel().catch(() => null)
   if (session === null) {
     return { ok: false, message: STAFF_PAGE.errors.sessionExpired }
+  }
+  try {
+    requirePermission(session.permissions, Permission.ManageUsers)
+  } catch (error) {
+    return { ok: false, message: moduleFailureMessage(error) }
   }
 
   // The membership is the owner the caller names; the user its row points at is
@@ -406,7 +409,7 @@ export async function uploadStaffAvatarAction(
 async function inTenantScope<T>(
   block: (args: ScopeArgs) => Promise<T>,
 ): Promise<T | { readonly ok: false; readonly message: string }> {
-  const session = await resolveStaffPanel(STAFF_PANEL)
+  const session = await resolveAnyStaffPanel()
   return runInTenantScope(session.permissions, prisma(), (tx) =>
     block({ tx, ctx: session.permissions }),
   ).catch((error: unknown) => ({ ok: false as const, message: moduleFailureMessage(error) }))
@@ -414,8 +417,9 @@ async function inTenantScope<T>(
 
 /** The staff page and the two surfaces a membership change reaches. */
 function revalidateStaff(): void {
-  revalidatePath('/admin/staff')
-  revalidatePath('/reception/appointments')
+  revalidatePanels('staff', 'appointments')
+  // A person's permissions are what their sidebar is built from.
+  revalidatePanelShells()
 }
 
 function asPermissions(input: PermissionsInput): [readonly string[], readonly string[]] {

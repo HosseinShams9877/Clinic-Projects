@@ -21,7 +21,12 @@ import { asLocalTime, formatTime, todayLocalDate } from '@/core/localization'
 import type { TenantContext } from '@/core/tenant'
 import type { IconName } from '@/core/components/icons'
 
-import { clinicDay, customerAppointments, doctorDay, unrecordedCartable } from '@/modules/appointments'
+import {
+  clinicDay,
+  customerAppointments,
+  doctorDay,
+  unrecordedCartable,
+} from '@/modules/appointments'
 import { clinicDebts, customerDebts } from '@/modules/debts'
 import { contactList as cycleContactList, doctorCycles } from '@/modules/cycles'
 import { listLeads, ownCareInstructions } from '@/modules/customers'
@@ -376,8 +381,13 @@ function timeOf(localTime: string): string {
 }
 
 /** A debtor's name from the debt row's own name columns. */
-function debtorName(row: { readonly customerFirstName: string; readonly customerLastName: string | null }): string {
-  return row.customerLastName === null ? row.customerFirstName : `${row.customerFirstName} ${row.customerLastName}`
+function debtorName(row: {
+  readonly customerFirstName: string
+  readonly customerLastName: string | null
+}): string {
+  return row.customerLastName === null
+    ? row.customerFirstName
+    : `${row.customerFirstName} ${row.customerLastName}`
 }
 
 /** A lead's name from the lead row's own name columns. */

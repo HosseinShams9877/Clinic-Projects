@@ -1,0 +1,55 @@
+/* Shared profile layout, based on the original patient workspace. */
+body[data-cx-page="customer"] .content.v6-profile-page{background:#eef7fb;min-height:calc(100vh - var(--topbar,70px));padding:24px clamp(16px,2.1vw,36px)}
+.v6-profile-page .page-head{display:flex;align-items:center;justify-content:space-between;margin:0 0 28px;gap:14px;min-height:56px}
+.v6-profile-page .page-head h1{font-size:clamp(23px,2vw,31px);font-weight:800;line-height:1.55}
+.v6-profile-page .page-head .avatar.lg{background:#e8f4fa;color:#2d779d;width:60px;height:60px;font-size:23px}
+.v6-profile-page .page-head .sub{font-size:15px;color:#527083;margin-top:3px}
+.v6-profile-page .page-head .btn{min-height:46px;padding:10px 20px;font-size:14px;border-radius:12px}
+.v6-profile-page .grid.g-4.mb-5{gap:16px;margin-bottom:26px!important;display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.v6-profile-page .grid.g-4.mb-5 .kpi{background:white;border:1px solid #e3edf2;border-radius:20px;box-shadow:0 2px 6px #19334d08;padding:22px 18px;min-height:105px;display:flex;align-items:center;gap:16px}
+.v6-profile-page .kpi-ico{width:53px;height:53px;border-radius:17px;flex-shrink:0}
+.v6-profile-page .kpi-label{font-size:14px;font-weight:600}.v6-profile-page .kpi-value{font-size:clamp(18px,1.7vw,25px)!important;font-weight:800;white-space:nowrap;line-height:1.75;color:#1c3143}
+.v6-profile-page>.tabs{gap:10px;display:flex!important;flex-wrap:wrap;background:transparent!important;border:0!important;padding:0!important;margin:0 0 22px!important}
+.v6-profile-page>.tabs button{border:0;background:transparent!important;color:#536c7d;padding:12px 18px;font:inherit;font-weight:650;font-size:14px;border-radius:12px;white-space:nowrap;display:flex;align-items:center;gap:7px;box-shadow:none}
+.v6-profile-page>.tabs button.active{background:white!important;color:#285d7a;box-shadow:0 1px 5px #20445e08}
+.v6-profile-page [data-pane]> .card,.v6-profile-page .cx-section{border:1px solid #dfebf1;border-radius:19px;box-shadow:0 2px 5px #143b5010;overflow:hidden}
+.v6-profile-page [data-pane] .card-head{padding:18px 22px;border-bottom:1px solid #e6eef2;min-height:60px}
+.v6-profile-page [data-pane] .card-head h4,.v6-profile-page .cx-card-title{font-size:17px;color:#233b4b}
+.v6-profile-table{width:100%;border-collapse:collapse;line-height:1.8;text-align:right;font-size:14px}
+.v6-profile-table th{background:#f3f8fa;color:#526d7e;font-size:13px;font-weight:650;padding:16px;white-space:nowrap;text-align:right}
+.v6-profile-table td{padding:20px 16px;border-bottom:1px solid #e8eff3;color:#4e687a;vertical-align:middle}
+.v6-profile-table td b{color:#243b4c}.v6-cycle-toggle{background:none;border:0;color:#253f50;font:inherit;font-weight:750;cursor:pointer;display:flex;align-items:center;gap:6px;text-align:right}
+.v6-cycle-toggle span{font-size:12px;color:#6b8898}.v6-cycle-row:hover{background:#f8fbfc}
+.v6-progress{height:6px;width:105px;max-width:100%;border-radius:8px;background:#eef3f6;margin-top:8px;overflow:hidden}
+.v6-progress i{height:100%;display:block;background:#3984b4;border-radius:8px}.v6-cycle-detail>td{background:#f8fbfd;padding:12px!important}.v6-cycle-footer{display:flex;justify-content:flex-end;padding:12px}
+.v6-profile-main-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(240px,1fr);gap:16px;margin-top:16px}
+.v6-profile-dl{display:grid;grid-template-columns:1fr 1.3fr;gap:11px;margin:0;font-size:13px}.v6-profile-dl dt{color:#687e8d}.v6-profile-dl dd{font-weight:700;color:#273d4c;margin:0}
+.v6-injection-grid,.v6-inj-editor{display:grid;grid-template-columns:minmax(200px,1fr) minmax(250px,1fr);gap:18px;align-items:start}
+.v6-face{position:relative;max-width:340px;margin:0 auto;width:100%;background:#fbfdfe;border:1px solid #dfe9ef;border-radius:12px;overflow:hidden}
+.v6-face img{width:100%;height:auto;display:block}.v6-inj-pin,#v6-pin{position:absolute;width:24px;height:24px;transform:translate(-50%,-50%);border-radius:50%;border:2px solid white;color:white;background:#ad5068;display:grid;place-items:center;font:inherit;cursor:pointer}.v6-face-pick{cursor:crosshair}.v6-face-pick #v6-pin[hidden]{display:none}
+.v6-empty{padding:20px;color:#5d7180;font-size:13px;text-align:center}
+/* Booking experience: preview and active invitation share the same UI. */
+.v6-laser{width:min(1120px,100%);margin:0 auto;color:#213b4d;font-size:14px;text-align:right;direction:rtl}
+.v6-preview-notice{background:#edf5ff;border:1px solid #c9deef;color:#37617c;border-radius:11px;padding:12px 16px;font-size:13px;margin-bottom:13px}
+.v6-laser-hero{display:flex;justify-content:space-between;align-items:center;gap:20px;padding:25px 28px;background:#e8f4fa;border:1px solid #d5e7f0;border-radius:18px;margin-bottom:16px}
+.v6-laser-brand{display:flex;align-items:center;gap:8px;color:#3d7899;font-size:14px;font-weight:700}
+.v6-laser-brand svg,.v6-check svg{width:18px;height:18px}.v6-laser-hero h1{font-size:clamp(24px,3vw,34px);line-height:1.6;margin:8px 0 0;font-weight:800}
+.v6-laser-hero p{margin:2px 0;color:#587486;font-size:14px}.v6-laser-rem{background:white;border:1px solid #dceaf2;border-radius:14px;padding:12px 20px;min-width:145px;text-align:center;display:grid;gap:3px}.v6-laser-rem small,.v6-laser-rem span{font-size:12px;color:#567485}.v6-laser-rem b{font-size:34px;color:#2e7398;line-height:1.2}
+.v6-laser-layout{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(265px,1fr);gap:16px;align-items:start}
+.v6-laser-card{background:white;border:1px solid #e1ebf0;border-radius:16px;padding:19px 22px;margin:0 0 14px;box-shadow:0 2px 8px #153d5310}
+.v6-section-title{display:flex;gap:11px;align-items:flex-start;margin-bottom:17px}.v6-section-title>span{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:#e9f4f9;color:#377b9e;font-weight:800;flex:none}
+.v6-section-title h2,.v6-laser-summary h2{margin:0;font-size:17px;line-height:1.65;font-weight:750}.v6-section-title p{margin:2px 0 0;color:#718391;font-size:12px}
+.v6-area-grid,.v6-date-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.v6-area,.v6-date{display:flex;align-items:center;gap:9px;border:1px solid #dce7ed;border-radius:11px;padding:11px;background:white;cursor:pointer;color:#274457;font:inherit;min-height:48px}
+.v6-area.active,.v6-date.active,.v6-slots button.active{background:#eaf5fb;border-color:#4084aa;color:#246487;box-shadow:0 0 0 1px #4084aa}
+.v6-area input{accent-color:#327a9f;width:17px;height:17px}.v6-area small{margin-inline-start:auto;color:#6b8291;font-size:11px}.v6-date{display:grid;text-align:center;gap:3px}.v6-date small{font-size:11px;color:#718796}.v6-date-grid{margin-top:12px}
+.v6-laser .input{font:inherit!important;min-height:42px;width:100%;border:1px solid #d8e5ed;background:white;border-radius:9px}
+.v6-slots{display:grid;grid-template-columns:repeat(auto-fit,minmax(72px,1fr));gap:8px}.v6-slots button{font:inherit;padding:9px 5px;background:white;border:1px solid #dce7ed;border-radius:8px;cursor:pointer;color:#35546a;font-weight:650;min-height:40px}
+.v6-slots .v6-empty{grid-column:1/-1;background:#f5f8fa;border-radius:10px}
+.v6-laser-summary{position:sticky;top:15px}.v6-laser-summary dl{display:grid;grid-template-columns:1fr 1.5fr;gap:12px 8px;padding:14px 0;margin:12px 0;border-top:1px solid #e6eef3;border-bottom:1px solid #e6eef3}.v6-laser-summary dt{color:#627c8d}.v6-laser-summary dd{margin:0;font-weight:700;color:#2b485b}
+.v6-laser-summary .btn{width:100%;min-height:46px;font-size:14px;border-radius:10px}.v6-laser-summary .btn:disabled{opacity:.5;pointer-events:none}.v6-small{font-size:11px;color:#708695;margin-top:9px}.v6-laser-error{color:#ad3939;font-size:13px}
+.v6-confirm-card,.v6-laser-invalid{background:#fff;border:1px solid #dbe8ee;border-radius:16px;padding:28px;max-width:660px;margin:15px auto;text-align:center}.v6-confirm-card .cx-grid{text-align:right;margin:24px 0}.v6-check{display:grid;place-items:center;margin:auto;background:#e6f4eb;color:#2f8657;width:56px;height:56px;border-radius:50%}.v6-check svg{width:30px;height:30px}
+.v6-preview-modal{max-width:1150px!important;width:96vw!important}.v6-preview-modal .cx-modal-body{background:#f4f8fa;padding:18px!important}
+body[data-cx-page="laser-booking"] .section{padding:30px 0 45px;background:#f4f8fa}
+@media(max-width:1050px){.v6-profile-page .grid.g-4.mb-5{grid-template-columns:repeat(2,minmax(0,1fr))}.v6-profile-main-grid{grid-template-columns:1fr}.v6-laser-layout{grid-template-columns:1fr}.v6-laser-summary{position:static}}
+@media(max-width:600px){body[data-cx-page="customer"] .content.v6-profile-page{padding:14px}.v6-profile-page .page-head{align-items:flex-start;flex-wrap:wrap}.v6-profile-page .grid.g-4.mb-5 .kpi{padding:13px;gap:8px;min-height:85px}.v6-profile-page .kpi-ico{width:38px;height:38px}.v6-profile-page .kpi-label{font-size:12px}.v6-profile-page .page-head .btn{padding:8px 12px}.v6-profile-page>.tabs{gap:3px}.v6-profile-page>.tabs button{font-size:12px;padding:10px}.v6-profile-table th,.v6-profile-table td{padding:12px;white-space:nowrap}.v6-laser-hero{padding:16px;gap:10px}.v6-laser-rem{min-width:100px;padding:9px}.v6-laser-hero h1{font-size:21px}.v6-laser-card{padding:16px}.v6-area-grid{grid-template-columns:1fr}.v6-injection-grid,.v6-inj-editor{grid-template-columns:1fr}}

@@ -404,7 +404,13 @@ describe('publicSlotsForDay', () => {
     expect(slots).toHaveLength(0)
   })
 
-  it('removes a slot the desk blocked', async () => {
+  /** One appointment row on the day, at the time, length and status a case names. */
+  async function held(patch: {
+    readonly localTime: string
+    readonly durationMinutes: number
+    readonly isSlotBlock?: boolean
+    readonly status?: string
+  }): Promise<void> {
     await unscoped.appointment.create({
       data: {
         tenantId: TENANT_ID,
@@ -413,25 +419,108 @@ describe('publicSlotsForDay', () => {
         customerId: CUSTOMER_ID,
         serviceId: SERVICE_ID,
         localDate: DAY,
-        localTime: asLocalTime('09:00'),
+        localTime: asLocalTime(patch.localTime),
         scheduledAt: new Date('2026-03-22T05:30:00Z'),
-        durationMinutes: 30,
+        durationMinutes: patch.durationMinutes,
         priceAtBooking: 1_000_000n,
-        isSlotBlock: true,
-        status: 'CANCELLED',
+        isSlotBlock: patch.isSlotBlock ?? false,
+        status: patch.status ?? 'BOOKED',
       },
     })
+  }
 
-    const slots = await publicSlotsForDay({
+  function slotsFor(serviceId: string) {
+    return publicSlotsForDay({
       tx: unscoped,
       tenantId: TENANT_ID,
       clinicId: CLINIC_ID,
       doctorId: DOCTOR_ID,
-      serviceId: SERVICE_ID,
+      serviceId,
       localDate: DAY,
     })
+  }
+
+  it('removes a slot the desk blocked', async () => {
+    // The fixture used to seed this block as `CANCELLED` and still expect the hour to
+    // be closed. A cancelled block is a block the desk took back: the staff grid shows
+    // the hour free, so the wizard and the booking guard now agree with it. A block
+    // that is still standing is what closes the hour — the next case is its inverse.
+    await held({ localTime: '09:00', durationMinutes: 30, isSlotBlock: true })
+
+    const slots = await slotsFor(SERVICE_ID)
 
     expect(slots.map((slot) => slot.time)).not.toContain('09:00')
+    expect(slots.map((slot) => slot.time)).toContain('09:30')
+  })
+
+  it('offers the hour again once the desk cancels the block', async () => {
+    await held({ localTime: '09:00', durationMinutes: 30, isSlotBlock: true, status: 'CANCELLED' })
+
+    const slots = await slotsFor(SERVICE_ID)
+
+    expect(slots.map((slot) => slot.time)).toContain('09:00')
+  })
+
+  it('removes every start the service would overlap a live booking from', async () => {
+    // A ۶۰-minute session at ۱۰:۰۰. The ۴۵-minute service cannot start at ۰۹:۳۰
+    // (it would run to ۱۰:۱۵), ۱۰:۰۰ or ۱۰:۳۰, and can at ۰۹:۰۰ and ۱۱:۰۰.
+    await held({ localTime: '10:00', durationMinutes: 60 })
+
+    const times = (await slotsFor(PRICEY_ID)).map((slot) => slot.time)
+
+    expect(times).toContain('09:00')
+    expect(times).not.toContain('09:30')
+    expect(times).not.toContain('10:00')
+    expect(times).not.toContain('10:30')
+    expect(times).toContain('11:00')
+  })
+
+  it('cuts the day to the clinic configured slot length, and holds the service duration', async () => {
+    await unscoped.tenantSettings.upsert({
+      where: { tenantId: TENANT_ID },
+      create: {
+        tenantId: TENANT_ID,
+        appointmentSettings: JSON.stringify({ slotDurationMinutes: 45 }),
+      },
+      update: { appointmentSettings: JSON.stringify({ slotDurationMinutes: 45 }) },
+    })
+
+    const slots = await slotsFor(SERVICE_ID)
+
+    // ۰۹:۰۰ تا ۱۴:۰۰ in forty-five-minute steps; the thirty-minute service fits at
+    // every one of them, ۱۳:۳۰ included.
+    expect(slots.map((slot) => slot.time)).toEqual([
+      '09:00',
+      '09:45',
+      '10:30',
+      '11:15',
+      '12:00',
+      '12:45',
+      '13:30',
+    ])
+    expect(slots.every((slot) => slot.durationMinutes === 30)).toBe(true)
+  })
+
+  it('offers the second shift of the weekday too', async () => {
+    await unscoped.clinicShift.create({
+      data: {
+        tenantId: TENANT_ID,
+        clinicId: CLINIC_ID,
+        weekday: DAY_WEEKDAY,
+        startTime: '16:00',
+        endTime: '17:00',
+      },
+    })
+    await unscoped.doctorWorkingHours.updateMany({
+      where: { tenantId: TENANT_ID, doctorId: DOCTOR_ID },
+      data: { endTime: '20:00' },
+    })
+
+    const times = (await slotsFor(SERVICE_ID)).map((slot) => slot.time)
+
+    expect(times).toContain('13:30')
+    expect(times).not.toContain('14:00')
+    expect(times.slice(-2)).toEqual(['16:00', '16:30'])
   })
 
   it('offers nothing for a service the tenant does not have', async () => {

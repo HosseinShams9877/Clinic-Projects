@@ -36,6 +36,7 @@ import type { TenantContext } from '@/core/tenant'
 import type { PrismaClient } from '@prisma/client'
 
 import { recordCompletedSession } from '../lib/creation'
+import { anchoredDueInstant } from '../lib/next-due'
 import { bookAppointment, promoteToAwaitingArrival, recordArrival } from '@/modules/appointments'
 
 import {
@@ -391,5 +392,153 @@ describe('recordCompletedSession', () => {
       where: { startedAt: newCourse.scheduledAt },
     })
     expect(started.intervalDays).toBe(7)
+  })
+})
+
+describe('the «چرخه درمان» setting rescheduleShiftsDueDates', () => {
+  /** Stores the two cycle settings the way the settings tab writes them. */
+  async function setShiftsDueDates(rescheduleShiftsDueDates: boolean): Promise<void> {
+    await unscoped.tenantSettings.update({
+      where: { tenantId: TENANT_ID },
+      data: {
+        cycleSettings: JSON.stringify({ noShowAddsToContactList: true, rescheduleShiftsDueDates }),
+      },
+    })
+  }
+
+  /** Two completed sessions of one course — the first on `DAY`, the second on `secondDay`. */
+  async function courseWithSecondSessionOn(secondDay: LocalDate): Promise<LocalDate> {
+    const first = await completeSlot({ localDate: DAY })
+    await recordCompletedSession(factsFor(first.booked.id, first.scheduledAt))
+    const second = await completeSlot({ localDate: secondDay })
+    await recordCompletedSession(factsFor(second.booked.id, second.scheduledAt))
+
+    const cycle = await unscoped.treatmentCycle.findFirstOrThrow()
+    expect(cycle.completedSessions).toBe(2)
+    return fromUtcInstant(cycle.nextDueDate ?? new Date(NaN), UTC_OFFSET).localDate
+  }
+
+  // The course starts ۱۴۰۵/۰۷/۰۴ on a fourteen-day interval, so its own schedule is
+  // ۰۷/۱۸ for the second session and ۰۸/۰۲ for the third.
+  const ONE_WEEK_LATE = asLocalDate('1405-07-25')
+
+  it('on (the default): a session a week late moves the next due date a week later', async () => {
+    const due = await courseWithSecondSessionOn(ONE_WEEK_LATE)
+
+    expect(due).toBe(addLocalDays(ONE_WEEK_LATE, 14))
+    expect(due).toBe('1405-08-09')
+  })
+
+  it('off: the same late session leaves the next due date on the original schedule', async () => {
+    await setShiftsDueDates(false)
+
+    const due = await courseWithSecondSessionOn(ONE_WEEK_LATE)
+
+    expect(due).toBe(addLocalDays(DAY, 28))
+    expect(due).toBe('1405-08-02')
+  })
+
+  it('off: a session a week early does not pull the next due date earlier either', async () => {
+    await setShiftsDueDates(false)
+
+    const due = await courseWithSecondSessionOn(asLocalDate('1405-07-11'))
+
+    expect(due).toBe('1405-08-02')
+  })
+
+  it('off: a session more than a whole interval late is due at the next schedule point after it', async () => {
+    await setShiftsDueDates(false)
+
+    // ۰۸/۰۹ is past the ۰۸/۰۲ point, so the customer who just attended is not listed
+    // as due on a day that is already behind them: the next point is ۰۸/۱۶.
+    const due = await courseWithSecondSessionOn(asLocalDate('1405-08-09'))
+
+    expect(due).toBe('1405-08-16')
+  })
+
+  it('off: a session that kept to the schedule gets the same date either way', async () => {
+    await setShiftsDueDates(false)
+
+    expect(await courseWithSecondSessionOn(asLocalDate('1405-07-18'))).toBe('1405-08-02')
+  })
+
+  it('off: recording the same completion twice leaves the due date where it was', async () => {
+    await setShiftsDueDates(false)
+    const first = await completeSlot({ localDate: DAY })
+    await recordCompletedSession(factsFor(first.booked.id, first.scheduledAt))
+    const second = await completeSlot({ localDate: ONE_WEEK_LATE })
+    await recordCompletedSession(factsFor(second.booked.id, second.scheduledAt))
+    const before = await unscoped.treatmentCycle.findFirstOrThrow()
+
+    await recordCompletedSession(factsFor(second.booked.id, second.scheduledAt))
+
+    const after = await unscoped.treatmentCycle.findFirstOrThrow()
+    expect(after.nextDueDate).toEqual(before.nextDueDate)
+    expect(after.completedSessions).toBe(2)
+  })
+
+  it('reads the setting at the completion: flipping it changes the next recompute only', async () => {
+    const due = await courseWithSecondSessionOn(ONE_WEEK_LATE)
+    expect(due).toBe('1405-08-09')
+
+    await setShiftsDueDates(false)
+
+    // The flip itself rewrote nothing …
+    const untouched = await unscoped.treatmentCycle.findFirstOrThrow()
+    expect(fromUtcInstant(untouched.nextDueDate ?? new Date(NaN), UTC_OFFSET).localDate).toBe(
+      '1405-08-09',
+    )
+
+    // … and the third session, on ۰۸/۰۹, is measured against the original schedule:
+    // three sessions done, so ۰۷/۰۴ + ۴۲ = ۰۸/۱۶.
+    const third = await completeSlot({ localDate: asLocalDate('1405-08-09') })
+    await recordCompletedSession(factsFor(third.booked.id, third.scheduledAt))
+    const cycle = await unscoped.treatmentCycle.findFirstOrThrow()
+    expect(fromUtcInstant(cycle.nextDueDate ?? new Date(NaN), UTC_OFFSET).localDate).toBe(
+      '1405-08-16',
+    )
+  })
+})
+
+describe('anchoredDueInstant', () => {
+  const START = toUtcInstant(asLocalDate('1405-07-04'), asLocalTime('10:00'), UTC_OFFSET)
+
+  function dueDay(lastDay: string, completedSessions: number, intervalDays = 14): string {
+    const due = anchoredDueInstant({
+      startedAt: START,
+      lastSessionAt: toUtcInstant(asLocalDate(lastDay), asLocalTime('17:00'), UTC_OFFSET),
+      completedSessions,
+      intervalDays,
+      utcOffsetMinutes: UTC_OFFSET,
+    })
+    return fromUtcInstant(due, UTC_OFFSET).localDate
+  }
+
+  it('is the first session day plus one interval per completed session', () => {
+    expect(dueDay('1405-07-04', 1)).toBe('1405-07-18')
+    expect(dueDay('1405-07-18', 2)).toBe('1405-08-02')
+    expect(dueDay('1405-08-02', 3)).toBe('1405-08-16')
+  })
+
+  it('does not depend on the day the last session actually happened, within an interval', () => {
+    expect(dueDay('1405-07-11', 2)).toBe('1405-08-02')
+    expect(dueDay('1405-07-25', 2)).toBe('1405-08-02')
+    expect(dueDay('1405-08-01', 2)).toBe('1405-08-02')
+  })
+
+  it('steps past a schedule point the last session is already on or behind', () => {
+    expect(dueDay('1405-08-02', 2)).toBe('1405-08-16')
+    expect(dueDay('1405-09-20', 2)).toBe('1405-09-28')
+  })
+
+  it('stores the due day own start, as the ordinary due date does', () => {
+    const due = anchoredDueInstant({
+      startedAt: START,
+      lastSessionAt: START,
+      completedSessions: 1,
+      intervalDays: 14,
+      utcOffsetMinutes: UTC_OFFSET,
+    })
+    expect(fromUtcInstant(due, UTC_OFFSET).localTime).toBe('00:00')
   })
 })

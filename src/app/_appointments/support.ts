@@ -15,14 +15,9 @@ import {
   MESSAGES as ROLES_MESSAGES,
   type RolesPermissionsMessageKey,
 } from '@/modules/roles-permissions'
-import {
-  MESSAGES as CUSTOMER_MESSAGES,
-  type CustomersMessageKey,
-} from '@/modules/customers'
-import {
-  MESSAGES as CYCLES_MESSAGES,
-  type CyclesMessageKey,
-} from '@/modules/cycles'
+import { MESSAGES as CUSTOMER_MESSAGES, type CustomersMessageKey } from '@/modules/customers'
+import { MESSAGES as CYCLES_MESSAGES, type CyclesMessageKey } from '@/modules/cycles'
+import { MESSAGES as PAYMENTS_MESSAGES, type PaymentsMessageKey } from '@/modules/payments'
 
 export function appointmentsFailureMessage(error: unknown): string {
   console.error('[appointmentsFailureMessage] raw error:', error)
@@ -31,6 +26,9 @@ export function appointmentsFailureMessage(error: unknown): string {
   if (isCustomersKey(error.messageKey)) return CUSTOMER_MESSAGES[error.messageKey]
   if (isRolesKey(error.messageKey)) return ROLES_MESSAGES[error.messageKey]
   if (isCyclesKey(error.messageKey)) return CYCLES_MESSAGES[error.messageKey]
+  // A result recorded with a payment answers to the discount guard, whose refusals
+  // are the payments module's sentences.
+  if (isPaymentsKey(error.messageKey)) return PAYMENTS_MESSAGES[error.messageKey]
   return UNEXPECTED
 }
 
@@ -50,6 +48,10 @@ function isRolesKey(key: string): key is RolesPermissionsMessageKey {
 
 function isCyclesKey(key: string): key is CyclesMessageKey {
   return key in CYCLES_MESSAGES
+}
+
+function isPaymentsKey(key: string): key is PaymentsMessageKey {
+  return key in PAYMENTS_MESSAGES
 }
 
 export async function resolveCustomerId(args: {

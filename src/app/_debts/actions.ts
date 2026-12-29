@@ -2,15 +2,34 @@
 
 import { revalidatePath } from 'next/cache'
 import { prisma, runInTenantScope } from '@/core/db'
-import { asLocalDate, asLocalTime, fromClockParts, toUtcInstant, fromUtcInstant, addLocalMonths, todayLocalDate } from '@/core/localization'
+import {
+  asLocalDate,
+  asLocalTime,
+  fromClockParts,
+  toUtcInstant,
+  fromUtcInstant,
+  addLocalMonths,
+  todayLocalDate,
+} from '@/core/localization'
 import { realClock } from '@/core/lib/clock'
 import type { TenantContext } from '@/core/tenant'
-import { PaymentMethod, PaymentKind, isMember } from '@/core/constants'
+import { PaymentMethod, PaymentKind, Permission, isMember } from '@/core/constants'
 import { ValidationError } from '@/core/types'
-import { recordFollowUp, rescheduleDueDate, readDebtSettings } from '@/modules/debts'
+import {
+  assertMayMoveDueDate,
+  recordFollowUp,
+  rescheduleDueDate,
+  readDebtSettings,
+} from '@/modules/debts'
+import { requireDiscountAllowed } from '@/modules/payments'
+import { requirePermission } from '@/modules/roles-permissions'
 import type { Panel } from '@/app/_shell/navigation'
 import { resolveStaffPanel } from '@/app/_shell/session'
-import { withOverrideTokens, stripOverrideTokens } from '@/app/_payments/installment-overrides'
+import {
+  overrideDueInNote,
+  stripOverrideTokens,
+  withOverrideTokens,
+} from '@/app/_payments/installment-overrides'
 import { moduleFailureMessage } from '../_shared/module-failure'
 
 export type ActionResult = { readonly ok: true } | { readonly ok: false; readonly message: string }
@@ -88,7 +107,12 @@ function revalidateCustomer(customerId: string): void {
  */
 async function syncInstallmentPaidAmount(
   tx: ScopeArgs['tx'],
-  installments: readonly { id: string; paidAmount: bigint; totalPlanAmount: bigint | null; amount: bigint }[],
+  installments: readonly {
+    id: string
+    paidAmount: bigint
+    totalPlanAmount: bigint | null
+    amount: bigint
+  }[],
   totalPlanAmount: bigint,
   newPaidTotal: bigint,
 ) {
@@ -122,6 +146,11 @@ export async function recordPaymentAction(
   const discountBigInt = asAmount(input.discountAmount)
 
   const result = await inTenantScope(panel, async ({ tx, ctx, tenantId }) => {
+    // `record_payment` first, then toggle 3 and the secretary's ceiling: this action
+    // writes the receipt itself, so it asks what the module's `recordPayment` asks.
+    requirePermission(ctx, Permission.RecordPayment)
+    await requireDiscountAllowed({ tx, ctx, amount: discountBigInt })
+
     const now = realClock()
 
     const appointment = await tx.appointment.findUnique({
@@ -136,12 +165,12 @@ export async function recordPaymentAction(
     let openInstallment = null
     if (input.installmentId) {
       openInstallment = await tx.installment.findUnique({
-        where: { id: input.installmentId, tenantId }
+        where: { id: input.installmentId, tenantId },
       })
     } else {
       openInstallment = await tx.installment.findFirst({
         where: { appointmentId, tenantId, paidAmount: { lt: 999999999999n } },
-        orderBy: { sequence: 'desc' }
+        orderBy: { sequence: 'desc' },
       })
     }
 
@@ -151,7 +180,9 @@ export async function recordPaymentAction(
     })
     const paidSoFar = totalPaidBefore._sum.amount ?? 0n
 
-    const totalPlan = openInstallment ? (openInstallment.totalPlanAmount ?? openInstallment.amount) : 0n
+    const totalPlan = openInstallment
+      ? (openInstallment.totalPlanAmount ?? openInstallment.amount)
+      : 0n
     const ceiling = openInstallment ? totalPlan : appointment.priceAtBooking
 
     if (amountBigInt + discountBigInt > ceiling - paidSoFar) {
@@ -182,10 +213,12 @@ export async function recordPaymentAction(
 
     if (openInstallment && amountBigInt > 0n) {
       const openInstallments = await tx.installment.findMany({
-        where: { appointmentId, tenantId }
+        where: { appointmentId, tenantId },
       })
-      
-      const onlyOpen = openInstallments.filter(i => i.paidAmount < (i.totalPlanAmount ?? i.amount))
+
+      const onlyOpen = openInstallments.filter(
+        (i) => i.paidAmount < (i.totalPlanAmount ?? i.amount),
+      )
 
       await syncInstallmentPaidAmount(
         tx,
@@ -222,12 +255,12 @@ export async function recordPaymentWithInstallmentsAction(
     installmentCount: number
     firstDueDate: string
     installmentInterval?: string
-    discountAmount?: string 
-    discountReason?: string | null 
-    forceInstallment?: boolean 
+    discountAmount?: string
+    discountReason?: string | null
+    forceInstallment?: boolean
     note?: string | null
     installmentId?: string | null
-  }
+  },
 ): Promise<ActionResult> {
   let dbMethod = input.method
   if (input.method === 'POS' || input.method === 'CARD_TO_CARD') {
@@ -238,12 +271,17 @@ export async function recordPaymentWithInstallmentsAction(
   const discountBigInt = asAmount(input.discountAmount || '0')
 
   const result = await inTenantScope(panel, async ({ tx, ctx, tenantId }) => {
+    // The same two guards as `recordPaymentAction`: both branches below write a
+    // receipt, and the installment branch writes the discount as one.
+    requirePermission(ctx, Permission.RecordPayment)
+    await requireDiscountAllowed({ tx, ctx, amount: discountBigInt })
+
     const now = realClock()
     const settings = await readDebtSettings(tx, tenantId)
 
     const appointment = await tx.appointment.findUnique({
       where: { id: appointmentId, tenantId },
-      select: { customerId: true, priceAtBooking: true }
+      select: { customerId: true, priceAtBooking: true },
     })
 
     if (!appointment || !appointment.customerId) {
@@ -261,12 +299,12 @@ export async function recordPaymentWithInstallmentsAction(
     let currentInstallment = null
     if (input.installmentId) {
       currentInstallment = await tx.installment.findUnique({
-        where: { id: input.installmentId, tenantId }
+        where: { id: input.installmentId, tenantId },
       })
     } else {
       currentInstallment = await tx.installment.findFirst({
         where: { appointmentId, tenantId },
-        orderBy: { sequence: 'desc' }
+        orderBy: { sequence: 'desc' },
       })
     }
 
@@ -278,15 +316,16 @@ export async function recordPaymentWithInstallmentsAction(
       ? Number(input.installmentInterval.replace('_MONTH', ''))
       : 1
 
-    const isInstallmentMode = input.method === 'INSTALLMENT' || input.method === 'CHEQUE' || input.forceInstallment
+    const isInstallmentMode =
+      input.method === 'INSTALLMENT' || input.method === 'CHEQUE' || input.forceInstallment
 
     const currentInstallmentTotal = currentInstallment
       ? (currentInstallment.totalPlanAmount ?? currentInstallment.amount)
       : appointment.priceAtBooking
 
     const limitCheck = currentInstallment
-      ? (currentInstallmentTotal - currentInstallment.paidAmount)
-      : (appointment.priceAtBooking - paidSoFar)
+      ? currentInstallmentTotal - currentInstallment.paidAmount
+      : appointment.priceAtBooking - paidSoFar
 
     /**
      * The balance a re-installment redistributes. The dialog pre-fills `amount` with
@@ -309,7 +348,11 @@ export async function recordPaymentWithInstallmentsAction(
       }
     }
 
-    if (isInstallmentMode && amountBigInt > 0n && amountBigInt + discountBigInt > outstandingBalance) {
+    if (
+      isInstallmentMode &&
+      amountBigInt > 0n &&
+      amountBigInt + discountBigInt > outstandingBalance
+    ) {
       return {
         ok: false as const,
         message: 'مبلغ پرداختی نمی‌تواند بیشتر از باقی‌مانده این قسط باشد.',
@@ -332,20 +375,19 @@ export async function recordPaymentWithInstallmentsAction(
       for (const inst of allInstallments) {
         await tx.installment.update({
           where: { id: inst.id },
-          data: { 
-            totalPlanAmount: inst.paidAmount, 
-            paidAmount: inst.paidAmount,      
+          data: {
+            totalPlanAmount: inst.paidAmount,
+            paidAmount: inst.paidAmount,
             totalPlanCount: inst.totalPlanCount || 1,
-          }
+          },
         })
       }
 
-      const maxSequence = allInstallments.length > 0 
-        ? Math.max(...allInstallments.map(i => i.sequence))
-        : 0
+      const maxSequence =
+        allInstallments.length > 0 ? Math.max(...allInstallments.map((i) => i.sequence)) : 0
 
-           let baseDate: Date
-      
+      let baseDate: Date
+
       // 👈 اگر کاربر تاریخ جدیدی در فرم انتخاب کرده، از همون استفاده کن
       if (input.firstDueDate && input.firstDueDate !== todayLocalDate(realClock())) {
         baseDate = toUtcInstant(
@@ -355,7 +397,10 @@ export async function recordPaymentWithInstallmentsAction(
         )
       } else if (currentInstallment && intervalMonths > 0) {
         // در غیر این صورت، از تاریخ قسط قبلی + فاصله ماه‌ها استفاده کن
-        const currentLocalDate = fromUtcInstant(currentInstallment.dueAt, settings.utcOffsetMinutes).localDate
+        const currentLocalDate = fromUtcInstant(
+          currentInstallment.dueAt,
+          settings.utcOffsetMinutes,
+        ).localDate
         const nextLocalDate = addLocalMonths(currentLocalDate, intervalMonths)
         baseDate = toUtcInstant(nextLocalDate, MIDNIGHT, settings.utcOffsetMinutes)
       } else {
@@ -365,7 +410,7 @@ export async function recordPaymentWithInstallmentsAction(
           settings.utcOffsetMinutes,
         )
       }
-      
+
       const newPerInstallmentAmount = remainingAmount / BigInt(input.installmentCount)
 
       const newInstallment = await tx.installment.create({
@@ -382,7 +427,7 @@ export async function recordPaymentWithInstallmentsAction(
           type: input.method === 'CHEQUE' ? 'CHEQUE' : 'INSTALLMENT',
           // 👈 ویرایش موقتِ مرحله‌ی قبل نباید به طرح جدید نشت کند
           note: stripOverrideTokens(input.note ?? null),
-        }
+        },
       })
 
       if (discountBigInt > 0n) {
@@ -390,7 +435,7 @@ export async function recordPaymentWithInstallmentsAction(
           data: {
             tenantId,
             appointmentId,
-            customerId: realCustomerId, 
+            customerId: realCustomerId,
             recordedByUserId: ctx.userId,
             amount: 0n,
             discountAmount: discountBigInt,
@@ -400,7 +445,7 @@ export async function recordPaymentWithInstallmentsAction(
             note: 'تخفیف هنگام قسطی کردن',
             paidAt: now,
             installmentId: newInstallment.id,
-          }
+          },
         })
       }
     } else if (amountBigInt > 0n || discountBigInt > 0n) {
@@ -422,15 +467,17 @@ export async function recordPaymentWithInstallmentsAction(
           note: input.note || null,
           paidAt: now,
           installmentId: currentInstallment?.id ?? null,
-        }
+        },
       })
 
       if (currentInstallment && amountBigInt > 0n) {
         const openInstallments = await tx.installment.findMany({
-          where: { appointmentId, tenantId }
+          where: { appointmentId, tenantId },
         })
-        
-        const onlyOpen = openInstallments.filter(i => i.paidAmount < (i.totalPlanAmount ?? i.amount))
+
+        const onlyOpen = openInstallments.filter(
+          (i) => i.paidAmount < (i.totalPlanAmount ?? i.amount),
+        )
 
         await syncInstallmentPaidAmount(
           tx,
@@ -447,7 +494,7 @@ export async function recordPaymentWithInstallmentsAction(
         resultNote: input.note || null,
         resultRecordedAt: now,
         status: 'COMPLETED',
-      }
+      },
     })
 
     return SUCCESS
@@ -456,7 +503,7 @@ export async function recordPaymentWithInstallmentsAction(
   if (!('succeeded' in result)) {
     return result
   }
-  
+
   revalidateDebts()
   return { ok: true }
 }
@@ -473,9 +520,13 @@ export async function recordFollowUpWithDetailsAction(
     nextFollowUpDate: string
     nextFollowUpTime: string
     createReminder: boolean
-  }
+  },
 ): Promise<ActionResult> {
   const result = await inTenantScope(panel, async ({ tx, ctx, tenantId }) => {
+    // `recordFollowUp` asks for `follow_up_debt` too; asked here first because this
+    // action also writes the appointment's own follow-up columns below.
+    requirePermission(ctx, Permission.FollowUpDebt)
+
     const now = realClock()
 
     const resultLabels: Record<string, string> = {
@@ -511,7 +562,7 @@ export async function recordFollowUpWithDetailsAction(
         debtFollowUpAt: now,
         debtFollowUpNote: finalNote,
         debtNextContactAt: nextContactDate,
-      }
+      },
     })
 
     return SUCCESS
@@ -581,18 +632,20 @@ export async function rescheduleDueDateAction(
 export async function recordInstallmentPaymentAction(
   panel: Panel,
   installmentId: string,
-  input: { amount: string; method: string; receiveDate: string; receiveTime: string }
+  input: { amount: string; method: string; receiveDate: string; receiveTime: string },
 ): Promise<ActionResult> {
   let dbMethod = input.method
   if (input.method === 'POS' || input.method === 'CARD_TO_CARD') dbMethod = 'CARD'
   const paymentAmount = asAmount(input.amount)
 
   const result = await inTenantScope(panel, async ({ tx, ctx, tenantId, userId }) => {
+    requirePermission(ctx, Permission.RecordPayment)
+
     const currentInstallment = await tx.installment.findUnique({
       where: { id: installmentId, tenantId },
-      include: { appointment: { select: { customerId: true } } }
+      include: { appointment: { select: { customerId: true } } },
     })
-    
+
     if (!currentInstallment || !currentInstallment.appointment.customerId) {
       throw new Error('Installment not found')
     }
@@ -626,14 +679,14 @@ export async function recordInstallmentPaymentAction(
         note: `پرداخت بابت قسط ${currentInstallment.sequence}`,
         paidAt,
         installmentId: currentInstallment.id,
-      }
+      },
     })
 
     const openInstallments = await tx.installment.findMany({
-      where: { appointmentId, tenantId }
+      where: { appointmentId, tenantId },
     })
-    
-    const onlyOpen = openInstallments.filter(i => i.paidAmount < (i.totalPlanAmount ?? i.amount))
+
+    const onlyOpen = openInstallments.filter((i) => i.paidAmount < (i.totalPlanAmount ?? i.amount))
 
     let totalPaidBefore = 0n
     for (const inst of onlyOpen) {
@@ -650,10 +703,10 @@ export async function recordInstallmentPaymentAction(
     for (const inst of onlyOpen) {
       await tx.installment.update({
         where: { id: inst.id },
-        data: { paidAmount: newTotalPaid }
+        data: { paidAmount: newTotalPaid },
       })
     }
-    
+
     return SUCCESS
   })
 
@@ -665,9 +718,13 @@ export async function recordInstallmentPaymentAction(
 export async function updateInstallmentAction(
   panel: Panel,
   installmentId: string,
-  input: { newDueDate: string; newAmount: string }
+  input: { newDueDate: string; newAmount: string },
 ): Promise<ActionResult> {
-  const result = await inTenantScope(panel, async ({ tx, tenantId }) => {
+  const result = await inTenantScope(panel, async ({ tx, ctx, tenantId }) => {
+    // The stage's amount and due date are the payment plan, so editing them is
+    // `record_payment`'s — the permission the plan was written under.
+    requirePermission(ctx, Permission.RecordPayment)
+
     const amountBigInt = asAmount(input.newAmount)
 
     const currentInst = await tx.installment.findUnique({
@@ -677,10 +734,20 @@ export async function updateInstallmentAction(
       select: {
         id: true,
         note: true,
+        dueAt: true,
+        intervalMonths: true,
+        totalPlanCount: true,
         appointment: { select: { customerId: true } },
       },
     })
     if (!currentInst) throw new Error('Installment not found')
+
+    // Toggle 4: a secretary moves a due date only while the clinic allows it. The
+    // dialog always posts a date, so the check is whether the posted one is a move.
+    const settings = await readDebtSettings(tx, tenantId)
+    if (movesDueDate(currentInst, input.newDueDate, settings.utcOffsetMinutes)) {
+      await assertMayMoveDueDate({ tx, ctx })
+    }
 
     // 👈 ویرایش فقط برای همین مرحله است: تاریخ و مبلغ موقت در note ذخیره می‌شوند
     // و ستون‌های `dueAt`/`amount` دست‌نخورده باقی می‌مانند. وقتی قسط پرداخت شد
@@ -688,8 +755,8 @@ export async function updateInstallmentAction(
     await tx.installment.update({
       where: { id: installmentId, tenantId },
       data: {
-        note: withOverrideTokens(currentInst.note, input.newDueDate, amountBigInt)
-      }
+        note: withOverrideTokens(currentInst.note, input.newDueDate, amountBigInt),
+      },
     })
     return { succeeded: true as const, customerId: currentInst.appointment.customerId }
   })
@@ -703,29 +770,37 @@ export async function updateFutureInstallmentsAction(
   panel: Panel,
   appointmentId: string,
   currentSequence: number,
-  input: { newAmount: string; newIntervalMonths: number }
+  input: { newAmount: string; newIntervalMonths: number },
 ): Promise<ActionResult> {
-  const result = await inTenantScope(panel, async ({ tx, tenantId }) => {
+  const result = await inTenantScope(panel, async ({ tx, ctx, tenantId }) => {
+    requirePermission(ctx, Permission.RecordPayment)
+
     const amountBigInt = asAmount(input.newAmount)
     const settings = await readDebtSettings(tx, tenantId)
-    
+
     const futureInstallments = await tx.installment.findMany({
       where: { appointmentId, tenantId, sequence: { gt: currentSequence } },
-      orderBy: { sequence: 'asc' }
+      orderBy: { sequence: 'asc' },
     })
 
-    for (let i = 0; i < futureInstallments.length; i++) {
-      const inst = futureInstallments[i]
-      if (!inst) continue
-
+    // Every stage's new due date is worked out before any is written, so toggle 4
+    // refuses the whole edit rather than the stages after the first.
+    const moves = futureInstallments.map((inst) => {
       const currentLocalDate = fromUtcInstant(inst.dueAt, settings.utcOffsetMinutes).localDate
       // 👈 استفاده از addLocalMonths برای دقت کامل روی روز ماه
       const nextLocalDate = addLocalMonths(currentLocalDate, input.newIntervalMonths)
       const nextDueDate = toUtcInstant(nextLocalDate, MIDNIGHT, settings.utcOffsetMinutes)
-      
+      return { inst, nextDueDate }
+    })
+
+    if (moves.some((move) => move.nextDueDate.getTime() !== move.inst.dueAt.getTime())) {
+      await assertMayMoveDueDate({ tx, ctx })
+    }
+
+    for (const { inst, nextDueDate } of moves) {
       await tx.installment.update({
         where: { id: inst.id },
-        data: { amount: amountBigInt, dueAt: nextDueDate, intervalMonths: input.newIntervalMonths }
+        data: { amount: amountBigInt, dueAt: nextDueDate, intervalMonths: input.newIntervalMonths },
       })
     }
     return SUCCESS
@@ -737,20 +812,56 @@ export async function updateFutureInstallmentsAction(
 
 export async function deleteInstallmentAction(
   panel: Panel,
-  installmentId: string
+  installmentId: string,
 ): Promise<ActionResult> {
-  const result = await inTenantScope(panel, async ({ tx, tenantId }) => {
+  const result = await inTenantScope(panel, async ({ tx, ctx, tenantId }) => {
+    requirePermission(ctx, Permission.RecordPayment)
+
     const inst = await tx.installment.findUnique({ where: { id: installmentId, tenantId } })
     if (!inst) return SUCCESS
-    
-    await tx.payment.deleteMany({ where: { installmentId } })
+
+    await tx.payment.deleteMany({ where: { installmentId, tenantId } })
     await tx.installment.delete({ where: { id: installmentId } })
-    
+
     return SUCCESS
   })
   if (!('succeeded' in result)) return result
   revalidateDebts()
   return { ok: true }
+}
+
+/**
+ * Whether an installment edit moves the stage's due date, or only repeats it.
+ *
+ * The edit dialog posts a date on every save — the one the table showed when the
+ * manager or the desk changed nothing but the amount. The tables show one of three
+ * dates for a stage: the override an earlier edit stored, the stage's own `dueAt`, or
+ * `dueAt` carried forward by whole intervals for the stages already paid. A posted
+ * date that is one of those is the plan's own date and not a move; anything else is.
+ */
+function movesDueDate(
+  installment: {
+    readonly note: string | null
+    readonly dueAt: Date
+    readonly intervalMonths: number | null
+    readonly totalPlanCount: number | null
+  },
+  newDueDate: string,
+  utcOffsetMinutes: number,
+): boolean {
+  if (overrideDueInNote(installment.note) === newDueDate) return false
+
+  const firstDue = fromUtcInstant(installment.dueAt, utcOffsetMinutes).localDate
+  if (firstDue === newDueDate) return false
+
+  const intervalMonths = installment.intervalMonths ?? 0
+  const stages = installment.totalPlanCount ?? 1
+  if (intervalMonths <= 0) return true
+
+  for (let stage = 1; stage <= stages; stage++) {
+    if (addLocalMonths(firstDue, stage * intervalMonths) === newDueDate) return false
+  }
+  return true
 }
 
 function asAmount(text: string | null): bigint {
@@ -779,7 +890,11 @@ async function asReceiveInstant(
 ): Promise<Date> {
   try {
     const settings = await readDebtSettings(tx, tenantId)
-    return toUtcInstant(asLocalDate(receiveDate), asLocalTime(receiveTime), settings.utcOffsetMinutes)
+    return toUtcInstant(
+      asLocalDate(receiveDate),
+      asLocalTime(receiveTime),
+      settings.utcOffsetMinutes,
+    )
   } catch {
     return realClock()
   }

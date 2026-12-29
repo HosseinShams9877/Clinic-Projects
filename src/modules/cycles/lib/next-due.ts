@@ -83,3 +83,61 @@ export function nextDueInstant(
     utcOffsetMinutes,
   )
 }
+
+/**
+ * The next due instant of a course whose due dates **do not follow a moved session**
+ * — the «جابه‌جایی جلسه، موعد جلسات بعدی را هم جلو/عقب ببرد» setting switched off.
+ *
+ * With the setting on (the default) a due date is `lastSessionAt + interval`: a
+ * session that happened a week late pushes every due date after it a week later.
+ * With it off the course keeps the schedule it started on — the first session's day
+ * plus whole intervals — so a session that moved does not move the ones after it:
+ *
+ *     due(n + 1) = startedAt + n × intervalDays        (n = completed sessions)
+ *
+ * One correction keeps the result usable. A customer who attends more than a whole
+ * interval late would otherwise get a due date that is already behind their last
+ * session, and be listed as due on the day they attended. So the answer is the first
+ * point of the original schedule that falls **after the last session's day**, and
+ * never an earlier point than the one their session count names.
+ *
+ * A pure function of the cycle's own rows, so the recompute that calls it stays
+ * idempotent: the same sessions give the same day however often it runs.
+ */
+export function anchoredDueInstant(args: {
+  /** The first session of the course — the day the schedule is anchored to. */
+  readonly startedAt: Date
+  readonly lastSessionAt: Date
+  /** How many sessions of the course are completed; at least one. */
+  readonly completedSessions: number
+  readonly intervalDays: number
+  readonly utcOffsetMinutes: number
+}): Date {
+  const { startedAt, lastSessionAt, intervalDays, utcOffsetMinutes } = args
+
+  // No spacing to anchor to: the only meaningful answer is the ordinary one.
+  if (intervalDays < 1) return nextDueInstant(lastSessionAt, intervalDays, utcOffsetMinutes)
+
+  const lastDay = toUtcInstant(
+    fromUtcInstant(lastSessionAt, utcOffsetMinutes).localDate,
+    MIDNIGHT,
+    utcOffsetMinutes,
+  )
+
+  let step = Math.max(1, args.completedSessions)
+  let due = nextDueInstant(startedAt, intervalDays * step, utcOffsetMinutes)
+  // Bounded by the course's own length in intervals; the cap is the guard against a
+  // row whose two dates are years apart by mistake.
+  for (
+    let guard = 0;
+    due.getTime() <= lastDay.getTime() && guard < MAX_SKIPPED_INTERVALS;
+    guard += 1
+  ) {
+    step += 1
+    due = nextDueInstant(startedAt, intervalDays * step, utcOffsetMinutes)
+  }
+  return due
+}
+
+/** The most schedule points `anchoredDueInstant` steps over looking for a future one. */
+const MAX_SKIPPED_INTERVALS = 5000

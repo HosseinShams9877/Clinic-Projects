@@ -14,12 +14,15 @@ export function CustomerTabs({
   summaryLabel,
   paymentsLabel = 'مالی و پرداخت‌ها',
   injectionsLabel,
+  showPayments = true,
 }: {
   readonly basePath: string
   readonly active: CustomerTab
   readonly summaryLabel: string
   readonly paymentsLabel?: string
   readonly injectionsLabel: string
+  /** `false` for someone without `view_debts`: the money tab is not offered. */
+  readonly showPayments?: boolean
 }) {
   return (
     <div
@@ -29,7 +32,9 @@ export function CustomerTabs({
     >
       <TabLink href={basePath} active={active === 'summary'} label={summaryLabel} />
       {/* 👈 تب «سوابق درمان» از اینجا حذف شد */}
-      <TabLink href={`${basePath}?tab=payments`} active={active === 'payments'} label={paymentsLabel} />
+      {showPayments ? (
+        <TabLink href={`${basePath}?tab=payments`} active={active === 'payments'} label={paymentsLabel} />
+      ) : null}
       <TabLink href={`${basePath}?tab=injections`} active={active === 'injections'} label={injectionsLabel} />
       <TabLink href={`${basePath}?tab=internal`} active={active === 'internal'} label="یادداشت‌های داخلی" />
     </div>

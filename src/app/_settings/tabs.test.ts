@@ -5,7 +5,7 @@
  * question for this area is what the boundary does with the strings a form
  * actually posts: the Persian digits and thousands separators a Persian/RTL
  * form sends, the empty strings an untouched field sends, and the checkbox map
- * the Options tab's read-only controls would post if they were ever wired up.
+ * the Options tab posts — ticked boxes only, which is how a browser sends them.
  * Each write is then read back through the module's own read (`readSettingsSurface`
  * and friends), so what is asserted is what the next request renders and not
  * what the writer happened to be given.
@@ -18,11 +18,11 @@
  *
  * Two of the cases name the audit's own premises directly:
  *
- * - the Options tab's toggles are a read-only surface in the shipped UI, but
- *   `saveTogglesAction` is a live write path — so the case posts a partial
- *   checkbox map and asserts `writeToggles` *merges* it onto the row's values,
- *   which is the property that keeps an unsent control from unsetting its
- *   seven neighbours;
+ * - the Options tab is a form with eight checkboxes and one save, and a browser
+ *   leaves an unticked box out of the post — so the cases post partial maps and
+ *   assert `saveTogglesAction` writes all eight from the closed list, an absent
+ *   box as **off**, which is the write the tab could not make while the action
+ *   read the form's own keys;
  * - a secretary's column stops at the twelfth permission and
  *   `manage_clinic_settings` is the fifteenth, so the whole page is one door
  *   her role never opens — asserted at the action boundary, where the form
@@ -36,7 +36,7 @@ import { asClinicId, asTenantId, asUserId, type TenantId, type UserId } from '@/
 import type { TenantContext } from '@/core/tenant'
 import { DEFAULT_CYCLE_SETTINGS } from '@/modules/cycles'
 import { MESSAGES as SETTINGS_MESSAGES } from '@/modules/settings'
-import { MESSAGES as ROLES_MESSAGES } from '@/modules/roles-permissions'
+import { MESSAGES as ROLES_MESSAGES, Toggle, TOGGLES } from '@/modules/roles-permissions'
 import { readSettingsSurface, readToggles, readWorkingHours } from '@/modules/settings'
 import { removeFile } from '@/modules/storage'
 import type { PanelSession } from '@/app/_shell/session'
@@ -75,13 +75,13 @@ vi.mock('@/core/db', async (importOriginal) => {
 
 vi.mock('@/app/_shell/session', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/app/_shell/session')>()
-  return {
-    ...actual,
-    resolveStaffPanel: async () => {
-      if (sessionRef.current === null) throw new Error('no session the case seeded')
-      return sessionRef.current
-    },
+  const seededSession = async () => {
+    if (sessionRef.current === null) throw new Error('no session the case seeded')
+    return sessionRef.current
   }
+  // The settings actions resolve the session through `resolveAnyStaffPanel` — the page
+  // is one page under each panel — so both resolvers answer the seeded session.
+  return { ...actual, resolveStaffPanel: seededSession, resolveAnyStaffPanel: seededSession }
 })
 
 vi.mock('next/cache', () => ({ revalidatePath: () => {} }))
@@ -390,11 +390,11 @@ describe('saveMessagesAction — «پیام‌ها»', () => {
 })
 
 describe("saveTogglesAction — «اختیارات» as the API takes it", () => {
-  it('merges a partial checkbox map onto the row, so a control the form left out keeps its value', async () => {
-    // The shipped Options tab renders its toggles read-only, but the action is a
-    // live write path — the audit's question is what happens when the map is
-    // posted. A checkbox form sends only the checked boxes; the two default-off
-    // ones posted here flip on.
+  it('writes all eight from one submit: a ticked box is on, an unticked box is off', async () => {
+    // The Options tab is a real form now, and a browser posts a checkbox only when
+    // it is ticked. The action therefore walks the closed list of eight and reads
+    // each one off the form — the two default-off ones ticked here turn on, and the
+    // six left unticked are written **off**, including the three whose default is on.
     const first = new FormData()
     first.set('SECRETARY_EDIT_PRICE', 'on')
     first.set('BOOKING_ON_HOLIDAYS', 'on')
@@ -402,29 +402,67 @@ describe("saveTogglesAction — «اختیارات» as the API takes it", () =>
     const result = await saveTogglesAction({ ok: true, message: null }, first)
     expect(result).toEqual({ ok: true, message: null })
 
-    const afterFirst = await readToggles(unscoped as never, TENANT_ID)
-    expect(afterFirst.SECRETARY_EDIT_PRICE).toBe(true)
-    expect(afterFirst.BOOKING_ON_HOLIDAYS).toBe(true)
-    // The six the form did not name keep the row's values — the documented
-    // default, which is what keeps an unsent control from unsetting its
-    // neighbours.
-    expect(afterFirst.DOCTOR_SELF_BOOKING).toBe(true)
-    expect(afterFirst.DOCTOR_CLOSE_OWN_HOURS).toBe(false)
-    expect(afterFirst.AUTO_LEAD_FROM_SITE_FORM).toBe(true)
+    expect(await readToggles(unscoped as never, TENANT_ID)).toEqual({
+      DOCTOR_SELF_BOOKING: false,
+      DOCTOR_CLOSE_OWN_HOURS: false,
+      SECRETARY_DISCOUNT: false,
+      SECRETARY_MOVE_DUE_DATE: false,
+      SECRETARY_EDIT_PRICE: true,
+      ONLINE_BOOKING_NO_DEPOSIT: false,
+      BOOKING_ON_HOLIDAYS: true,
+      AUTO_LEAD_FROM_SITE_FORM: false,
+    })
+  })
 
-    // A second submit that names only one control merges again over the row:
-    // the toggle the second form left out keeps the value the first wrote.
-    const second = new FormData()
-    second.set('DOCTOR_CLOSE_OWN_HOURS', 'on')
-    expect(await saveTogglesAction({ ok: true, message: null }, second)).toEqual({
+  it('saves an unticked box as off — the write the old action could never make', async () => {
+    // Every box ticked, saved, then one unticked and saved again. Built from
+    // `form.keys()` the second write would have had no key for the unticked box and
+    // would have left it on; the row has to read `false` for it.
+    const allOn = new FormData()
+    for (const toggle of TOGGLES) allOn.set(toggle, 'on')
+    expect(await saveTogglesAction({ ok: true, message: null }, allOn)).toEqual({
+      ok: true,
+      message: null,
+    })
+    expect(Object.values(await readToggles(unscoped as never, TENANT_ID))).toEqual(
+      TOGGLES.map(() => true),
+    )
+
+    const oneOff = new FormData()
+    for (const toggle of TOGGLES) {
+      if (toggle !== Toggle.SecretaryDiscount) oneOff.set(toggle, 'on')
+    }
+    expect(await saveTogglesAction({ ok: true, message: null }, oneOff)).toEqual({
       ok: true,
       message: null,
     })
 
-    const afterSecond = await readToggles(unscoped as never, TENANT_ID)
-    expect(afterSecond.DOCTOR_CLOSE_OWN_HOURS).toBe(true)
-    expect(afterSecond.BOOKING_ON_HOLIDAYS).toBe(true)
-    expect(afterSecond.SECRETARY_EDIT_PRICE).toBe(true)
+    const after = await readToggles(unscoped as never, TENANT_ID)
+    expect(after.SECRETARY_DISCOUNT).toBe(false)
+    expect(Object.entries(after).filter(([, on]) => !on)).toEqual([['SECRETARY_DISCOUNT', false]])
+
+    // An empty submit — every box unticked — turns all eight off.
+    expect(await saveTogglesAction({ ok: true, message: null }, new FormData())).toEqual({
+      ok: true,
+      message: null,
+    })
+    expect(Object.values(await readToggles(unscoped as never, TENANT_ID))).toEqual(
+      TOGGLES.map(() => false),
+    )
+  })
+
+  it('ignores a field the closed list does not name', async () => {
+    const form = new FormData()
+    form.set('DOCTOR_SELF_BOOKING', 'on')
+    form.set('NOT_A_TOGGLE', 'on')
+
+    expect(await saveTogglesAction({ ok: true, message: null }, form)).toEqual({
+      ok: true,
+      message: null,
+    })
+
+    const row = await unscoped.tenantSettings.findUniqueOrThrow({ where: { tenantId: TENANT_ID } })
+    expect(Object.keys(JSON.parse(row.toggles ?? '{}') as object)).toEqual([...TOGGLES])
   })
 })
 

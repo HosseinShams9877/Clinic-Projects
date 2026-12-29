@@ -48,8 +48,8 @@ import { removeFile, storeFile, type StoredFile } from '@/modules/storage'
 import { requirePermission } from '@/modules/roles-permissions'
 
 import { moduleFailureMessage } from '@/app/_shared/module-failure'
-import type { Panel } from '@/app/_shell/navigation'
-import { resolveStaffPanel } from '@/app/_shell/session'
+import { revalidatePanels } from '@/app/_shell/panel-paths'
+import { resolveAnyStaffPanel } from '@/app/_shell/session'
 import {
   bookingSchema,
   cycleSchema,
@@ -69,13 +69,13 @@ import {
   setOverrideDeclaration,
   shiftSchema,
 } from '@/modules/settings'
-import type { Toggle } from '@/modules/roles-permissions'
+import { TOGGLES, type Toggle } from '@/modules/roles-permissions'
 
-/** The page the six tabs render on, re-read after a write changes any of them. */
-const SETTINGS_PATH = '/admin/settings'
-
-/** The settings page's own panel, which the manager column holds. */
-const SETTINGS_PANEL: Panel = 'admin'
+/**
+ * The page the tabs render on, re-read after a write changes any of them. It is one
+ * page under each panel: whoever holds `manage_clinic_settings` opens it in their own.
+ */
+const SETTINGS_PAGE_NAME = 'settings'
 
 /**
  * The answer every form reads: a done, or a sentence about why it was not done.
@@ -233,16 +233,28 @@ export async function saveMessagesAction(
   })
 }
 
+/**
+ * «ذخیره اختیارات» — writes all eight toggles from the Options form.
+ *
+ * A browser posts a checkbox only when it is ticked, so the form's keys cannot be the
+ * list: an unticked box is absent, and a write built from `form.keys()` could turn a
+ * toggle on and never off. The closed list `TOGGLES` is iterated instead and each of
+ * the eight is `true` exactly when its box was posted — which also means a field the
+ * list does not name is never written, whatever the request carried.
+ *
+ * `saveToggles` requires `manage_clinic_settings` on the server-resolved context, so a
+ * direct POST from a session that does not hold it is refused before the row is read.
+ */
 export async function saveTogglesAction(
   _prev: ActionResult,
   form: FormData,
 ): Promise<ActionResult> {
   return run(async (ctx, tx) => {
-    const changes = Object.fromEntries(
-      [...form.keys()].map((toggle) => [toggle, form.get(toggle) === 'on']),
-    ) as Readonly<Partial<Record<Toggle, boolean>>>
+    const values = Object.fromEntries(
+      TOGGLES.map((toggle) => [toggle, form.get(toggle) === 'on']),
+    ) as Readonly<Record<Toggle, boolean>>
 
-    await saveToggles(tx, ctx, changes)
+    await saveToggles(tx, ctx, values)
   })
 }
 
@@ -306,7 +318,7 @@ async function changeClinicImage(
   field: 'heroImage' | 'aboutImage',
   input: ClinicImageInput | null,
 ): Promise<UploadResult> {
-  const session = await resolveStaffPanel(SETTINGS_PANEL).catch(() => null)
+  const session = await resolveAnyStaffPanel().catch(() => null)
   if (session === null) {
     return { ok: false, message: IDENTITY_IMAGES_FIELDS.sessionExpired }
   }
@@ -380,7 +392,7 @@ async function changeClinicImage(
 
   await removeClinicImageFile(clinic[keyField], clinic[backendField])
 
-  revalidatePath(SETTINGS_PATH)
+  revalidatePanels(SETTINGS_PAGE_NAME)
   revalidatePath('/')
   revalidatePath('/about')
   return { ok: true, url: stored?.url ?? null }
@@ -423,9 +435,9 @@ async function run(
   block: (ctx: TenantContext, tx: TransactionClient) => Promise<void>,
 ): Promise<ActionResult> {
   try {
-    const session = await resolveStaffPanel(SETTINGS_PANEL)
+    const session = await resolveAnyStaffPanel()
     await runInTenantScope(session.permissions, prisma(), (tx) => block(session.permissions, tx))
-    revalidatePath(SETTINGS_PATH)
+    revalidatePanels(SETTINGS_PAGE_NAME)
     return { ok: true, message: null }
   } catch (error) {
     return { ok: false, message: moduleFailureMessage(error) }

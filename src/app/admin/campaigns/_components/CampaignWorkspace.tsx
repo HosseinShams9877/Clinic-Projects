@@ -92,6 +92,8 @@ export interface CampaignWorkspaceProps {
   readonly conversionsByType: Readonly<Record<string, number | null>>
   /** The sentence the assistant's low-confidence note renders, from its own catalog. */
   readonly lowConfidenceHint: string
+  /** `false` while the installation's `AI_ENABLED` is off: the assistant's card is not drawn. */
+  readonly assistant?: boolean
   /** The wizard's own chrome, from the admin page's catalog. */
   readonly chrome: BuilderChrome
   /** Whether the URL's `?new=1` already opened the wizard. */
@@ -119,6 +121,7 @@ export function CampaignWorkspace({
   channelOptions,
   conversionsByType,
   lowConfidenceHint,
+  assistant = true,
   chrome,
   openFromUrl,
   presetTypeFromUrl,
@@ -131,13 +134,15 @@ export function CampaignWorkspace({
 
   return (
     <>
-      <AssistantCard
-        groups={groups}
-        typeOptions={typeOptions}
-        conversionsByType={conversionsByType}
-        lowConfidenceHint={lowConfidenceHint}
-        onStart={(proposal) => setOpen({ kind: 'proposal', proposal })}
-      />
+      {assistant ? (
+        <AssistantCard
+          groups={groups}
+          typeOptions={typeOptions}
+          conversionsByType={conversionsByType}
+          lowConfidenceHint={lowConfidenceHint}
+          onStart={(proposal) => setOpen({ kind: 'proposal', proposal })}
+        />
+      ) : null}
 
       <section className="flex flex-col gap-4 rounded-md border border-line bg-surface">
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">

@@ -25,9 +25,7 @@ export async function panelTitle(panel: Panel): Promise<Metadata> {
   const panelName = PANEL_NAMES[panel]
   try {
     const session =
-      panel === 'account'
-        ? await resolveCustomerPanel()
-        : await resolveStaffPanel(panel)
+      panel === 'account' ? await resolveCustomerPanel() : await resolveStaffPanel(panel)
     const identity = await runInTenantReadScope(session.permissions, prisma(), (tx) =>
       readIdentity(tx, session.tenantId),
     )

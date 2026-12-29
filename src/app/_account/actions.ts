@@ -6,17 +6,16 @@ import { revalidatePath } from 'next/cache'
 
 import { prisma, runInTenantScope } from '@/core/db'
 import { realClock } from '@/core/lib/clock'
-import { asLocalDate, asLocalTime, minutesToTime, jalaliWeekday } from '@/core/localization'
+import { asLocalDate, asLocalTime } from '@/core/localization'
 
 import { resolveCustomerPanel } from '@/app/_shell/session'
 import { MESSAGES as APPOINTMENT_MESSAGES } from '@/modules/appointments'
 import {
   cancelOwnAppointment,
   rescheduleOwnAppointment,
-  generateSlots,
+  freeTimesOf,
+  loadDoctorDayAvailability,
   readBookingSettings,
-  blockRanges,
-  doctorWindowsOnDay,
 } from '@/modules/appointments'
 import {
   readPaymentSettings,
@@ -128,50 +127,23 @@ export async function getAvailableSlotsAction(args: {
       if (!current) throw new Error('Appointment not found')
 
       const targetDate = asLocalDate(args.localDate)
-      const weekday = jalaliWeekday(targetDate)
       const settings = await readBookingSettings(tx, session.tenantId)
 
-      // 2. گرفتن پنجره‌های کاری دکتر در آن روز
-      const windows = await doctorWindowsOnDay({
+      // The same read the booking guard decides with, so a time listed here is a time
+      // `rescheduleOwnAppointment` accepts: every clinic shift and every range of the
+      // doctor (not only the first), the configured slot length, the holiday toggle,
+      // and every live booking and closed hour as busy. The session being moved is
+      // left out, because it is the one giving its time up.
+      const day = await loadDoctorDayAvailability({
         tx,
         tenantId: session.tenantId,
         clinicId: current.clinicId,
-        weekday,
-      })
-      const window = windows.find((w) => w.id === current.doctorId)
-      if (!window) {
-        return { ok: true as const, slots: [] } // دکتر در این روز کار نمی‌کند
-      }
-
-      // 3. گرفتن نوبت‌های رزروشده برای آن دکتر در آن روز (به عنوان block)
-      const existingAppointments = await tx.appointment.findMany({
-        where: {
-          tenantId: session.tenantId,
-          doctorId: current.doctorId,
-          localDate: args.localDate,
-          isSlotBlock: false,
-          status: { notIn: ['CANCELLED', 'RESCHEDULED'] },
-        },
-        select: { localTime: true, durationMinutes: true },
-      })
-      
-      // 4. ساخت اسلات‌ها
-      const range = window.ranges[0] 
-      if (!range) return { ok: true as const, slots: [] }
-
-      const slotDay = {
         doctorId: current.doctorId,
         localDate: targetDate,
-        shift: { startTime: minutesToTime(range.startMinute), endTime: minutesToTime(range.endMinute) },
-        hours: { startTime: minutesToTime(range.startMinute), endTime: minutesToTime(range.endMinute) },
-        durationMinutes: current.durationMinutes,
-        slotMinutes: range.slotMinutes,
-        blocks: blockRanges(existingAppointments),
-        isHoliday: false, // برای سادگی در این اکشن چک نمی‌کنیم
-      }
-
-      const slots = generateSlots(slotDay, settings)
-      const availableTimes = slots.filter(s => s.available).map(s => s.time)
+        settings,
+        excludeAppointmentId: args.appointmentId,
+      })
+      const availableTimes = freeTimesOf(day, current.durationMinutes)
 
       return { ok: true as const, slots: availableTimes }
     })

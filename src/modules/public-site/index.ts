@@ -41,11 +41,14 @@ export {
   PUBLIC_DOCTORS,
   PUBLIC_FAILURES,
   PUBLIC_HOME,
+  PUBLIC_HOURS,
   PUBLIC_LAYOUT,
   PUBLIC_PANELS,
   PUBLIC_SERVICE_DETAIL,
   PUBLIC_SERVICES,
 } from './catalog'
+
+export { publicHoursText, type PublicShift } from './lib/hours'
 
 export {
   publicBeforeAfter,

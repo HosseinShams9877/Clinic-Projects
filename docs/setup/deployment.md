@@ -63,6 +63,7 @@ on-premise install is a task a clinic's IT can complete (ADR-0006,
 | `CLINIC_LICENSE_PUBLIC_KEY` | for optional licensing | Issuer verification key. See [licensing](licensing.md) |
 | `NODE_ENV` | yes | `production` |
 | `LOG_LEVEL` | recommended | `info` in production; never `debug` |
+| `AI_ENABLED` | optional | `false` removes every assistant and the public chat box; unset or `true` keeps them. Read at request time: a restart applies it, no rebuild. See [the AI switch](../ai-switch.md) |
 
 **Configuration is validated at boot.** A missing or malformed variable fails the
 start with a named error, rather than failing later at the point of use

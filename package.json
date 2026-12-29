@@ -26,6 +26,7 @@
     "db:deploy": "prisma migrate deploy",
     "db:reset": "prisma migrate reset",
     "db:seed": "tsx prisma/seed.ts",
+    "db:seed:chatbox": "tsx prisma/seed-chatbox.ts",
     "db:studio": "prisma studio",
     "db:provider": "node scripts/db-provider.mjs",
     "check:files": "node scripts/check-file-length.mjs",

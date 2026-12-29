@@ -3,6 +3,8 @@
 import { useState } from 'react'
 import { formatMoney, formatPhone, toPersianDigits } from '@/core/localization'
 import { cx } from '@/core/lib'
+import { Permission } from '@/core/constants'
+import { useCan } from '@/app/_shell/capabilities'
 import { ADMIN_DEBTS } from '@/app/admin/catalog'
 import type { DebtRow } from '@/modules/debts'
 import { PaymentDialog } from '@/app/admin/debts/_components/PaymentDialog'
@@ -38,6 +40,9 @@ export function DebtsTable({
 }) {
   const [selectedPaymentRow, setSelectedPaymentRow] = useState<DebtRow | null>(null)
   const [selectedFollowUpRow, setSelectedFollowUpRow] = useState<DebtRow | null>(null)
+  // Each button is a permission's, in whichever panel the table is drawn.
+  const mayPay = useCan(Permission.RecordPayment)
+  const mayFollowUp = useCan(Permission.FollowUpDebt)
 
   if (rows.length === 0) {
     return (
@@ -146,20 +151,24 @@ export function DebtsTable({
                   </td>
                   <td className="px-3 py-3 text-start align-middle">
                     {/* 👈 شرط showActions برای مخفی کردن دکمه‌ها از چشم پزشک */}
-                    {showActions ? (
+                    {showActions && (mayPay || mayFollowUp) ? (
                       <div className="flex flex-row items-center gap-1.5 flex-nowrap">
+                        {mayFollowUp ? (
                         <button 
                           onClick={() => setSelectedFollowUpRow(row)}
                           className="rounded-full border border-line-2 bg-surface px-2.5 py-1 text-[11px] font-semibold text-ink-2 hover:bg-surface-2 transition-colors whitespace-nowrap shadow-sm"
                         >
                           پیگیری
                         </button>
+                        ) : null}
+                        {mayPay ? (
                         <button
                           onClick={() => setSelectedPaymentRow(row)}
                           className="rounded-full bg-brand px-2.5 py-1 text-[11px] font-semibold text-ink-inverse hover:opacity-90 transition-opacity whitespace-nowrap shadow-sm"
                         >
                           ثبت پرداخت
                         </button>
+                        ) : null}
                       </div>
                     ) : (
                       <span className="text-xs text-ink-3">—</span>

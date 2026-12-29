@@ -148,11 +148,13 @@ export const TOGGLE_LABELS: Readonly<
 > = Object.freeze({
   DOCTOR_SELF_BOOKING: {
     label: 'پزشک خودش نوبت می‌گذارد',
-    description: 'پزشک می‌تواند بدون کمک منشی، برای خودش نوبت ثبت کند.',
+    description:
+      'پزشک می‌تواند بدون کمک منشی، برای خودش نوبت ثبت کند. خاموش: پزشک نوبت ثبت نمی‌کند.',
   },
   DOCTOR_CLOSE_OWN_HOURS: {
     label: 'پزشک خودش ساعاتش را می‌بندد',
-    description: 'پزشک می‌تواند درخواست مرخصی بدهد تا ساعاتش از تقویم برداشته شود.',
+    description:
+      'پزشک می‌تواند بدون تأیید مدیر ساعت‌های خودش را در تقویم ببندد. درخواست مرخصی همیشه مجاز است.',
   },
   SECRETARY_DISCOUNT: {
     label: 'منشی تخفیف ثبت می‌کند',
@@ -188,6 +190,7 @@ export const OPTIONS_FIELDS = Object.freeze({
   addOverride: 'افزودن پیاده‌سازی اختصاصی',
   removeOverride: 'حذف',
   save: 'ذخیره اختیارات',
+  saved: 'اختیارات ذخیره شد.',
   noOverrides: 'این کلینیک پیاده‌سازی اختصاصی ندارد.',
 }) satisfies Record<string, string>
 

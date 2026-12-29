@@ -1,12 +1,8 @@
+import { Permission } from '@/core/constants'
 import type { Metadata } from 'next'
 
 import { prisma, runInTenantReadScope } from '@/core/db'
-import {
-  asLocalDate,
-  isValidLocalDate,
-  todayLocalDate,
-  type LocalDate,
-} from '@/core/localization'
+import { asLocalDate, isValidLocalDate, todayLocalDate, type LocalDate } from '@/core/localization'
 import { realClock } from '@/core/lib/clock'
 
 import { APPOINTMENTS_PAGE } from '@/app/catalog'
@@ -15,7 +11,7 @@ import { DayGrid, DayNav } from '@/app/_appointments/day-grid'
 import { DayPicker } from '@/app/_appointments/day-picker'
 import { FilterBar } from '@/app/_appointments/filter-bar'
 import { loadDayGrid } from '@/app/_appointments/page-data'
-import { requireStaffPanel } from '@/app/_shell/session'
+import { requirePanelPermission } from '@/app/_shell/session'
 import { FullscreenWrapper } from '@/app/_appointments/fullscreen-wrapper'
 
 export const metadata: Metadata = { title: APPOINTMENTS_PAGE.admin.title }
@@ -29,7 +25,7 @@ export default async function AdminAppointmentsPage({
 }: {
   readonly searchParams: PageSearchParams
 }) {
-  const session = await requireStaffPanel('admin')
+  const session = await requirePanelPermission('admin', Permission.ViewAllSchedules)
   const params = await searchParams
   const localDate = dateFromParam(params.day)
 
@@ -96,7 +92,7 @@ export default async function AdminAppointmentsPage({
             />
           </div>
         </div>
-        
+
         <div className="flex flex-1 flex-col overflow-hidden">
           <DayGrid
             localDate={localDate}
@@ -107,6 +103,8 @@ export default async function AdminAppointmentsPage({
             customers={data.customers}
             servicesByDoctorId={data.servicesByDoctorId}
             workingDaysByDoctorId={data.workingDaysByDoctorId}
+            slotDurationMinutes={data.slotDurationMinutes}
+            holiday={data.holiday}
             panel="admin"
             writable={true}
             fullHeight={true} // بسیار مهم

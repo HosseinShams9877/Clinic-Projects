@@ -11,7 +11,11 @@ import {
   blockRanges,
   daySkeletons,
   expectedSlotCount,
+  freeStarts,
   generateSlots,
+  insideShifts,
+  mergeRanges,
+  rangesOverlap,
   workingRange,
   type Range,
   type SlotDay,
@@ -186,6 +190,109 @@ describe('generateSlots', () => {
     }
 
     expect(days).toBe(365)
+  })
+})
+
+describe('rangesOverlap', () => {
+  it('is true when two ranges share a minute, whichever starts first', () => {
+    expect(rangesOverlap({ start: 600, end: 660 }, { start: 630, end: 660 })).toBe(true)
+    expect(rangesOverlap({ start: 630, end: 660 }, { start: 600, end: 660 })).toBe(true)
+    expect(rangesOverlap({ start: 600, end: 660 }, { start: 610, end: 620 })).toBe(true)
+  })
+
+  it('is false for two ranges that only touch, because the end is exclusive', () => {
+    expect(rangesOverlap({ start: 600, end: 660 }, { start: 660, end: 690 })).toBe(false)
+    expect(rangesOverlap({ start: 660, end: 690 }, { start: 600, end: 660 })).toBe(false)
+  })
+})
+
+describe('mergeRanges', () => {
+  it('joins shifts that overlap or touch, and keeps a real break apart', () => {
+    expect(
+      mergeRanges([
+        { start: 960, end: 1200 },
+        { start: 540, end: 780 },
+        { start: 780, end: 840 },
+        { start: 800, end: 820 },
+      ]),
+    ).toEqual([
+      { start: 540, end: 840 },
+      { start: 960, end: 1200 },
+    ])
+  })
+
+  it('drops a range that is empty or runs backwards', () => {
+    expect(
+      mergeRanges([
+        { start: 600, end: 600 },
+        { start: 700, end: 650 },
+      ]),
+    ).toEqual([])
+  })
+})
+
+describe('insideShifts', () => {
+  const TWO_SHIFTS: readonly Range[] = [
+    { start: 540, end: 780 },
+    { start: 960, end: 1200 },
+  ]
+
+  it('cuts a doctor window to every shift it reaches, not only the first', () => {
+    expect(insideShifts(TWO_SHIFTS, { start: 600, end: 1080 })).toEqual([
+      { start: 600, end: 780 },
+      { start: 960, end: 1080 },
+    ])
+  })
+
+  it('is empty for a window that sits wholly in the break, or with no shift at all', () => {
+    expect(insideShifts(TWO_SHIFTS, { start: 800, end: 900 })).toEqual([])
+    expect(insideShifts([], { start: 540, end: 780 })).toEqual([])
+  })
+})
+
+describe('freeStarts', () => {
+  const MORNING = [{ start: 540, end: 720, step: 45 }] as const
+
+  it('steps each range by its own step — forty-five minutes is not thirty', () => {
+    expect(freeStarts({ ranges: MORNING, busy: [], durationMinutes: null })).toEqual([
+      540, 585, 630, 675,
+    ])
+  })
+
+  it('walks two ranges with two different steps', () => {
+    expect(
+      freeStarts({
+        ranges: [
+          { start: 600, end: 720, step: 30 },
+          { start: 840, end: 1020, step: 60 },
+        ],
+        busy: [],
+        durationMinutes: null,
+      }),
+    ).toEqual([600, 630, 660, 690, 840, 900, 960])
+  })
+
+  it('drops a start whose booking would run past the end of its range', () => {
+    // A ۶۰-minute service on ۴۵-minute steps in ۰۹:۰۰ تا ۱۲:۰۰: ۱۱:۱۵ + ۶۰ overruns.
+    expect(freeStarts({ ranges: MORNING, busy: [], durationMinutes: 60 })).toEqual([540, 585, 630])
+  })
+
+  it('drops every start whose booking overlaps a busy range, not only an equal start', () => {
+    // Busy ۱۰:۰۰ تا ۱۱:۰۰. On thirty-minute steps a ۶۰-minute booking is refused at
+    // ۰۹:۳۰ (runs into it), ۱۰:۰۰ and ۱۰:۳۰ (inside it), and accepted at ۱۱:۰۰.
+    expect(
+      freeStarts({
+        ranges: [{ start: 540, end: 780, step: 30 }],
+        busy: [{ start: 600, end: 660 }],
+        durationMinutes: 60,
+      }),
+    ).toEqual([540, 660, 690, 720])
+  })
+
+  it('offers nothing for a range whose step cannot advance the walk', () => {
+    expect(
+      freeStarts({ ranges: [{ start: 540, end: 720, step: 0 }], busy: [], durationMinutes: 30 }),
+    ).toEqual([])
   })
 })
 

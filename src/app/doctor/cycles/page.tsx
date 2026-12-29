@@ -19,7 +19,7 @@
 import type { Metadata } from 'next'
 
 import { prisma, runInTenantReadScope } from '@/core/db'
-import { CycleStatus, isMember } from '@/core/constants'
+import { CycleStatus, Permission, isMember } from '@/core/constants'
 import { formatNumber, formatPercent } from '@/core/localization'
 import { Icon } from '@/core/components/icons'
 import type { IconName } from '@/core/components/icons'
@@ -30,7 +30,9 @@ import { DOCTOR_CYCLES } from '@/app/doctor/catalog'
 import { CyclesTable } from '@/app/_cycles/cycles-table'
 import { Pagination, paginate, pageFromParam } from '@/app/_components/Pagination'
 import { doctorCycles, readUtcOffsetMinutes } from '@/modules/cycles'
-import { requireStaffPanel } from '@/app/_shell/session'
+import { CyclesBoardView } from '@/app/_cycles/CyclesBoardView'
+import { requirePanelPermission } from '@/app/_shell/session'
+import { can } from '@/modules/roles-permissions'
 
 export const metadata: Metadata = { title: CYCLES_PAGE.doctor.title }
 
@@ -42,8 +44,21 @@ type PageSearchParams = Promise<{ readonly [key: string]: string | string[] | un
 /**
  * «چرخه درمان» — the courses the doctor performs, scoped by the module's own read.
  */
-export default async function DoctorCyclesPage({ searchParams }: { readonly searchParams: PageSearchParams }) {
-  const session = await requireStaffPanel('doctor')
+export default async function DoctorCyclesPage({
+  searchParams,
+}: {
+  readonly searchParams: PageSearchParams
+}) {
+  const session = await requirePanelPermission(
+    'doctor',
+    Permission.ViewOwnCycles,
+    Permission.ActOnCycles,
+  )
+  // A doctor who was given «اقدام روی چرخه‌ها» works the clinic's whole board, the
+  // one the desk works; without it the page is the doctor's own cycles, read-only.
+  if (can(session.permissions, Permission.ActOnCycles)) {
+    return <CyclesBoardView panel="doctor" searchParams={searchParams} />
+  }
   const page = pageFromParam((await searchParams).page)
 
   const { rows, offset } = await runInTenantReadScope(session.permissions, prisma(), async (tx) => {
@@ -55,17 +70,25 @@ export default async function DoctorCyclesPage({ searchParams }: { readonly sear
   })
 
   const active = rows.filter(
-    (row) => isMember(CycleStatus, row.status) &&
-      (row.status === CycleStatus.Active || row.status === CycleStatus.Due || row.status === CycleStatus.AtRisk),
+    (row) =>
+      isMember(CycleStatus, row.status) &&
+      (row.status === CycleStatus.Active ||
+        row.status === CycleStatus.Due ||
+        row.status === CycleStatus.AtRisk),
   ).length
   const overdue = rows.filter((row) => row.inContactList).length
-  const completed = rows.filter((row) => isMember(CycleStatus, row.status) && row.status === CycleStatus.Completed).length
-  const abandoned = rows.filter((row) => isMember(CycleStatus, row.status) && row.status === CycleStatus.Abandoned).length
+  const completed = rows.filter(
+    (row) => isMember(CycleStatus, row.status) && row.status === CycleStatus.Completed,
+  ).length
+  const abandoned = rows.filter(
+    (row) => isMember(CycleStatus, row.status) && row.status === CycleStatus.Abandoned,
+  ).length
   const terminal = completed + abandoned
   const completionRate = terminal === 0 ? 0 : Math.round((completed / terminal) * 100)
 
   const { slice, totalPages } = paginate(rows, page)
-  const hrefFor = (next: number): string => (next > 1 ? `${BASE_PATH}?page=${String(next)}` : BASE_PATH)
+  const hrefFor = (next: number): string =>
+    next > 1 ? `${BASE_PATH}?page=${String(next)}` : BASE_PATH
 
   return (
     <div className="flex flex-col gap-6">
@@ -75,9 +98,24 @@ export default async function DoctorCyclesPage({ searchParams }: { readonly sear
       </div>
 
       <div className="grid grid-cols-1 gap-3 panel:grid-cols-3">
-        <CycleKpi label={DOCTOR_CYCLES.kpi.active} value={formatNumber(active)} icon="treatment" tone="bg-info-bg text-info" />
-        <CycleKpi label={DOCTOR_CYCLES.kpi.overdue} value={formatNumber(overdue)} icon="alert" tone="bg-warn-bg text-warn" />
-        <CycleKpi label={DOCTOR_CYCLES.kpi.completionRate} value={formatPercent(completionRate)} icon="confirm" tone="bg-ok-bg text-ok" />
+        <CycleKpi
+          label={DOCTOR_CYCLES.kpi.active}
+          value={formatNumber(active)}
+          icon="treatment"
+          tone="bg-info-bg text-info"
+        />
+        <CycleKpi
+          label={DOCTOR_CYCLES.kpi.overdue}
+          value={formatNumber(overdue)}
+          icon="alert"
+          tone="bg-warn-bg text-warn"
+        />
+        <CycleKpi
+          label={DOCTOR_CYCLES.kpi.completionRate}
+          value={formatPercent(completionRate)}
+          icon="confirm"
+          tone="bg-ok-bg text-ok"
+        />
       </div>
 
       <CyclesTable rows={slice} utcOffsetMinutes={offset} emptyMessage={CYCLES_PAGE.empty.doctor} />

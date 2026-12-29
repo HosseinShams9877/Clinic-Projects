@@ -261,11 +261,25 @@ describe('bookAppointment', () => {
   })
 
   it('refuses a caller without manage_appointments, before it reads a row', async () => {
-    // DoD 3. A doctor's default holds three permissions and `manage_appointments` is
-    // not one of them, so the refusal is the permission primitive's and not the
-    // domain's.
+    // DoD 3. A secretary whose `manage_appointments` a manager revoked is the desk
+    // without the desk's permission, so the refusal is the permission primitive's and
+    // not the domain's.
+    const revoked: TenantContext = Object.freeze({
+      ...context(TENANT_ID, Role.Secretary),
+      overrides: Object.freeze({ granted: [], revoked: [Permission.ManageAppointments] }),
+    })
+    await expect(bookAppointment({ ...bookArgs(), ctx: revoked })).rejects.toMatchObject({
+      messageKey: 'permission.denied',
+    })
+
+    // A doctor's default column holds three permissions and `manage_appointments` is
+    // not one of them. Toggle 1 lets a doctor book their *own* column
+    // (`doctor-authority.test.ts`); a colleague's column is still desk work.
     await expect(
-      bookAppointment({ ...bookArgs(), ctx: context(TENANT_ID, Role.Doctor) }),
+      bookAppointment({
+        ...bookArgs({ doctorId: asUserId('doctor-colleague') }),
+        ctx: context(TENANT_ID, Role.Doctor),
+      }),
     ).rejects.toMatchObject({ messageKey: 'permission.denied' })
   })
 

@@ -39,17 +39,24 @@
 
 'use server'
 
-import { revalidatePath } from 'next/cache'
-
-import { CampaignType, Channel, isMember } from '@/core/constants'
+import { CampaignType, Channel, Permission, isMember } from '@/core/constants'
+import { aiEnabled } from '@/core/config'
 import { prisma, runInTenantScope } from '@/core/db'
 import type { TransactionClient } from '@/core/db/scope'
 import type { TenantContext } from '@/core/tenant'
 import { DomainError } from '@/core/types'
 import { realClock } from '@/core/lib/clock'
-import { addLocalDays, asLocalDate, asLocalTime, fromUtcInstant, toUtcInstant } from '@/core/localization'
+import {
+  addLocalDays,
+  asLocalDate,
+  asLocalTime,
+  fromUtcInstant,
+  toUtcInstant,
+} from '@/core/localization'
 
 import { CAMPAIGNS_PAGE } from '@/app/catalog'
+import { MESSAGES as ROLES_MESSAGES, can } from '@/modules/roles-permissions'
+import { revalidatePanels } from '@/app/_shell/panel-paths'
 import { resolveAnyStaffPanel } from '@/app/_shell/session'
 import { moduleFailureMessage } from '@/app/_shared/module-failure'
 import { readSendSettings } from '@/modules/messages'
@@ -65,10 +72,7 @@ import {
   resumeCampaign,
   submitCampaignForApproval,
 } from '@/modules/campaigns'
-import {
-  type CampaignProposal,
-  interpretCampaignBrief,
-} from '@/modules/campaign-assistant'
+import { type CampaignProposal, interpretCampaignBrief } from '@/modules/campaign-assistant'
 import {
   type AudienceGroupRow,
   evaluateGroup,
@@ -81,6 +85,12 @@ export type ActionResult = { readonly ok: true } | FormFailure
 
 /** The one arm every failure is: a Persian sentence the form renders. */
 export type FormFailure = { readonly ok: false; readonly message: string }
+
+/** What a person without `manage_campaigns` reads back from the builder's previews. */
+const CAMPAIGNS_DENIED: FormFailure = {
+  ok: false,
+  message: ROLES_MESSAGES['permission.denied'],
+}
 
 /** The assistant's proposal, with its group key resolved to the tenant's own row. */
 export interface AssistantProposal {
@@ -123,6 +133,10 @@ export async function interpretBriefAction(
   text: string,
 ): Promise<{ readonly ok: true; readonly proposal: AssistantProposal } | FormFailure> {
   const session = await resolveAnyStaffPanel()
+  if (!can(session.permissions, Permission.ManageCampaigns)) return CAMPAIGNS_DENIED
+  // The assistant's card is not drawn while `AI_ENABLED` is off; a request written by
+  // hand gets the same refusal a missing permission does.
+  if (!aiEnabled()) return CAMPAIGNS_DENIED
   const result = await interpretCampaignBrief({
     brief: { text, channel: Channel.Sms },
     now: realClock(),
@@ -166,6 +180,7 @@ export async function previewAudienceCountAction(
   audienceGroupId: string,
 ): Promise<{ readonly ok: true; readonly count: number } | FormFailure> {
   const session = await resolveAnyStaffPanel()
+  if (!can(session.permissions, Permission.ManageCampaigns)) return CAMPAIGNS_DENIED
   try {
     const count = await runInTenantScope(session.permissions, prisma(), (tx) =>
       previewCampaignAudience({
@@ -206,6 +221,7 @@ export async function previewAudienceSampleAction(
   audienceGroupId: string,
 ): Promise<{ readonly ok: true; readonly sample: AudienceSample } | FormFailure> {
   const session = await resolveAnyStaffPanel()
+  if (!can(session.permissions, Permission.ManageCampaigns)) return CAMPAIGNS_DENIED
   try {
     const sample = await runInTenantScope(session.permissions, prisma(), async (tx) => {
       const group = await loadAudienceGroup(tx, session.permissions.tenantId, audienceGroupId)
@@ -219,7 +235,11 @@ export async function previewAudienceSampleAction(
         : []
       return Object.freeze({
         count: customerIds.length,
-        names: await customerNames(tx, session.permissions.tenantId, customerIds.slice(0, SAMPLE_SIZE)),
+        names: await customerNames(
+          tx,
+          session.permissions.tenantId,
+          customerIds.slice(0, SAMPLE_SIZE),
+        ),
       })
     })
     return { ok: true, sample }
@@ -263,9 +283,7 @@ async function customerNames(
  * contract takes, because a `LocalDate` and a `LocalTime` are branded types a form cannot
  * produce and the conversion is the boundary's job (`05-conventions.md` §7).
  */
-export async function createCampaignAction(
-  input: CampaignFormInput,
-): Promise<ActionResult> {
+export async function createCampaignAction(input: CampaignFormInput): Promise<ActionResult> {
   const type = input.type
   const channel = input.channel
   if (!isMember(CampaignType, type) || !isMember(Channel, channel)) {
@@ -291,10 +309,18 @@ export async function createCampaignAction(
       const today = fromUtcInstant(now, settings.utcOffsetMinutes).localDate
       const time = asLocalTime(schedule.scheduledTime)
       const todayAt = toUtcInstant(today, time, settings.utcOffsetMinutes)
-      scheduledAt = todayAt >= now ? todayAt : toUtcInstant(addLocalDays(today, 1), time, settings.utcOffsetMinutes)
+      scheduledAt =
+        todayAt >= now
+          ? todayAt
+          : toUtcInstant(addLocalDays(today, 1), time, settings.utcOffsetMinutes)
     } else if (input.localDate.trim() !== '' && schedule.scheduleKind !== 'DAILY_AT') {
-      const time = input.localTime.trim() || (schedule.scheduleKind === 'MONTHLY_DAY' ? '00:00' : '09:00')
-      scheduledAt = toUtcInstant(asLocalDate(input.localDate), asLocalTime(time), settings.utcOffsetMinutes)
+      const time =
+        input.localTime.trim() || (schedule.scheduleKind === 'MONTHLY_DAY' ? '00:00' : '09:00')
+      scheduledAt = toUtcInstant(
+        asLocalDate(input.localDate),
+        asLocalTime(time),
+        settings.utcOffsetMinutes,
+      )
     }
     await createCampaign({
       tx,
@@ -424,8 +450,7 @@ const SUCCESS = { succeeded: true } as const
  * one the caller is not looking at simply has a fresh cache for the next visit.
  */
 function revalidateCampaigns(): void {
-  revalidatePath('/admin/campaigns')
-  revalidatePath('/reception/campaigns')
+  revalidatePanels('campaigns')
 }
 
 /* ── The builder's own parse ───────────────────────────────────────────────── */
@@ -439,7 +464,8 @@ interface ParsedSchedule {
 }
 
 /** One action's pre-scope outcome: either the parsed schedule or the sentence the form reads. */
-type Parsed<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly message: string }
+type Parsed<T> =
+  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly message: string }
 
 /**
  * Turns the form's date and time into the instant and the `HH:mm` the module's contract

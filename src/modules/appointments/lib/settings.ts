@@ -28,11 +28,8 @@
  * whether a holiday is a bookable day.
  */
 
-import {
-  BookingMode,
-  isMember,
-} from '@/core/constants'
-import { DEFAULT_CLINIC_UTC_OFFSET_MINUTES } from '@/core/constants'
+import { BookingMode, isMember } from '@/core/constants'
+import { DEFAULT_CLINIC_UTC_OFFSET_MINUTES, DEFAULT_SLOT_DURATION_MINUTES } from '@/core/constants'
 import { TOGGLE_DEFAULTS, Toggle, type Toggle as ToggleKey } from '@/modules/roles-permissions'
 
 import type { TransactionClient } from '@/core/db/scope'
@@ -63,6 +60,14 @@ export interface BookingSettings {
   readonly onlineBookingNoDeposit: boolean
   /** `TenantSettings.utcOffsetMinutes`, for the instant a booking stores. */
   readonly utcOffsetMinutes: number
+  /**
+   * «مدت هر نوبت» — the step the day is cut into for a doctor who has no range of
+   * their own, in minutes. The manager sets it on the «نوبتدهی» tab, and every
+   * surface that offers a start time reads it from here: the staff grid, the popup's
+   * free times, the public wizard and the customer panel. A doctor's own
+   * `DoctorShiftRange.slotMinutes` still wins for the range that carries it.
+   */
+  readonly slotDurationMinutes: number
 }
 
 /** The settings a tenant that has never configured anything gets. */
@@ -72,6 +77,7 @@ export const DEFAULT_BOOKING_SETTINGS: BookingSettings = Object.freeze({
   bookingOnHolidays: TOGGLE_DEFAULTS[Toggle.BookingOnHolidays],
   onlineBookingNoDeposit: TOGGLE_DEFAULTS[Toggle.OnlineBookingNoDeposit],
   utcOffsetMinutes: DEFAULT_CLINIC_UTC_OFFSET_MINUTES,
+  slotDurationMinutes: DEFAULT_SLOT_DURATION_MINUTES,
 })
 
 /** The column the mode is stored in, named once so a rename touches one string. */
@@ -79,6 +85,7 @@ const SETTINGS_SELECT = {
   bookingMode: true,
   toggles: true,
   utcOffsetMinutes: true,
+  appointmentSettings: true,
 } as const
 
 /**
@@ -107,7 +114,30 @@ export async function readBookingSettings(
     bookingOnHolidays: toggleOrDefault(row.toggles, Toggle.BookingOnHolidays),
     onlineBookingNoDeposit: toggleOrDefault(row.toggles, Toggle.OnlineBookingNoDeposit),
     utcOffsetMinutes: row.utcOffsetMinutes,
+    slotDurationMinutes: slotDurationOrDefault(row.appointmentSettings),
   })
+}
+
+/**
+ * The configured slot length out of the timings blob, or the shipped default.
+ *
+ * The blob is the same JSON the «نوبتدهی» tab writes (`settings/lib/write.ts`), and
+ * the rule is the one that tab's own read keeps: a positive whole number is the
+ * clinic's choice, and anything else — an absent key, a string, zero — is the default
+ * rather than a step the slot walk could never advance by.
+ */
+export function slotDurationOrDefault(stored: string | null): number {
+  if (stored === null) return DEFAULT_SLOT_DURATION_MINUTES
+  try {
+    const parsed: unknown = JSON.parse(stored) as unknown
+    if (parsed === null || typeof parsed !== 'object') return DEFAULT_SLOT_DURATION_MINUTES
+    const value: unknown = (parsed as Record<string, unknown>).slotDurationMinutes
+    return typeof value === 'number' && Number.isFinite(value) && value >= 1
+      ? Math.floor(value)
+      : DEFAULT_SLOT_DURATION_MINUTES
+  } catch {
+    return DEFAULT_SLOT_DURATION_MINUTES
+  }
 }
 
 /**

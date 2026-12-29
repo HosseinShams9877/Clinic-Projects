@@ -38,6 +38,7 @@ import type {
   MessageTemplateEdit,
   MessagesTabSettings,
 } from '../types'
+import { readBooking } from './read'
 import { writeToggles } from './toggles'
 
 /** «اطلاعات کلینیک» — the tenant's name and its primary clinic's own facts. */
@@ -142,13 +143,32 @@ export async function saveClinicImages(
   })
 }
 
-/** «نوبتدهی» — the mode, the lifecycle timings, and the two payment policy values. */
+/**
+ * «نوبتدهی» — the mode, the lifecycle timings, and the two payment policy values.
+ *
+ * ## A new slot length replaces the old one on the doctors' own ranges too
+ *
+ * `DoctorShiftRange.slotMinutes` is a required column, so every range a manager ever
+ * added holds a number — and a range added while the clinic was on thirty-minute
+ * slots holds an explicit `30`. Those ranges are not a decision to differ from the
+ * clinic; they are the clinic's length written down. If only the settings row moved,
+ * a manager who set forty-five would still see thirty on every such doctor, which is
+ * exactly "the setting is stored but not obeyed".
+ *
+ * So, in the same transaction as the settings write: every range of this tenant whose
+ * step **equals the previous clinic-wide length** takes the new one. A range a
+ * manager deliberately gave another length — sixty, while the clinic was on thirty —
+ * does not match and keeps its own. The comparison is against the value the row held
+ * before this write, read first for that reason.
+ */
 export async function saveBooking(
   tx: TransactionClient,
   ctx: TenantContext,
   values: BookingSettings,
 ): Promise<BookingSettings> {
   requirePermission(ctx, Permission.ManageClinicSettings)
+
+  const previousSlotMinutes = (await readBooking(tx, ctx.tenantId)).timings.slotDurationMinutes
 
   const row = await tx.tenantSettings.upsert({
     where: { tenantId: ctx.tenantId },
@@ -175,6 +195,14 @@ export async function saveBooking(
       debtGraceDays: true,
     },
   })
+
+  const nextSlotMinutes = values.timings.slotDurationMinutes
+  if (nextSlotMinutes !== previousSlotMinutes) {
+    await tx.doctorShiftRange.updateMany({
+      where: { tenantId: ctx.tenantId, slotMinutes: previousSlotMinutes },
+      data: { slotMinutes: nextSlotMinutes },
+    })
+  }
 
   return Object.freeze({
     mode: values.mode,

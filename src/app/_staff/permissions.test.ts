@@ -72,15 +72,15 @@ vi.mock('@/core/db', async (importOriginal) => {
 
 vi.mock('@/app/_shell/session', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/app/_shell/session')>()
-  return {
-    ...actual,
-    resolveStaffPanel: async () => {
-      if (sessionRef.current === null) {
-        throw new TenantResolutionError('The membership opens no staff panel.', 'no-membership')
-      }
-      return sessionRef.current
-    },
+  const seeded = async () => {
+    if (sessionRef.current === null) {
+      throw new TenantResolutionError('The membership opens no staff panel.', 'no-membership')
+    }
+    return sessionRef.current
   }
+  // The staff actions resolve through `resolveAnyStaffPanel` — the page is one page
+  // under each panel, opened by `manage_users` — so both resolvers answer the case's session.
+  return { ...actual, resolveStaffPanel: seeded, resolveAnyStaffPanel: seeded }
 })
 
 vi.mock('next/cache', () => ({ revalidatePath: () => {} }))

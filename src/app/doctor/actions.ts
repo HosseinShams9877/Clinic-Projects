@@ -18,6 +18,8 @@ import { requestLeave } from '@/modules/staff'
 import { DOCTOR_DASHBOARD } from '@/app/doctor/catalog'
 import { moduleFailureMessage } from '@/app/_shared/module-failure'
 import { resolveStaffPanel } from '@/app/_shell/session'
+import { Permission } from '@/core/constants'
+import { can, requirePermission } from '@/modules/roles-permissions'
 
 /** The answer the leave form reads: a done, or a sentence about why it was not done. */
 export type ActionResult = { readonly ok: true } | { readonly ok: false; readonly message: string }
@@ -62,12 +64,17 @@ export async function requestLeaveAction(input: LeaveInput): Promise<ActionResul
 // 👈 اکشن جدید برای تایید جلسه توسط دکتر
 export async function approveAppointmentAction(appointmentId: string): Promise<ActionResult> {
   const session = await resolveStaffPanel('doctor')
-  
-  return runInTenantScope(session.permissions, prisma(), async (tx) => {
-    await tx.appointment.update({
-      where: { id: appointmentId, tenantId: session.tenantId },
-      data: { isDoctorApproved: true }
+
+  const ctx = session.permissions
+  return runInTenantScope(ctx, prisma(), async (tx) => {
+    // The confirmation is the treating doctor's. Another doctor's session is theirs
+    // to confirm only for a person who was given «مدیریت نوبت‌ها».
+    const own = can(ctx, Permission.ManageAppointments) ? {} : { doctorId: ctx.userId }
+    const { count } = await tx.appointment.updateMany({
+      where: { id: appointmentId, tenantId: session.tenantId, ...own },
+      data: { isDoctorApproved: true },
     })
+    if (count !== 1) requirePermission(ctx, Permission.ManageAppointments)
   })
     .then(() => {
       revalidatePath('/doctor')

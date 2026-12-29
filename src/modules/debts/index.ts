@@ -8,15 +8,20 @@ export type { DebtBuckets, DebtRow, DebtsMessageKey, DebtsModule, LastFollowUp }
 
 export { DEBT_BUCKET_LABELS, DEBT_BUCKET_ORDER, MESSAGES } from './catalog'
 
-export { 
-  clinicDebts, 
-  contactList, 
-  customerDebts, 
+export {
+  clinicDebts,
+  contactList,
+  customerDebts,
   doctorDebts,
   customerDebtFollowUps, // 👈 اضافه شد
 } from './lib/queries'
 
-export { recordFollowUp, rescheduleDueDate, getFollowUpsForAppointment } from './lib/follow-up'
+export {
+  assertMayMoveDueDate,
+  getFollowUpsForAppointment,
+  recordFollowUp,
+  rescheduleDueDate,
+} from './lib/follow-up'
 
 export { bucketOf, daysOverdueOf, effectiveDueInstant } from './lib/buckets'
 

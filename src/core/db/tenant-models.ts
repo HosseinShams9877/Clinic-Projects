@@ -65,6 +65,9 @@ export const TENANT_SCOPED_MODELS = [
   'CustomerNote',
   'InternalNote',
   'NotificationRead',
+  'ChatFaq',
+  'ChatMissedQuestion',
+  'ChatBoxSettings',
 ] as const
 
 /** A model name as the extension’s query hooks receive it. */

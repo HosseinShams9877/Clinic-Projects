@@ -48,6 +48,7 @@ import { Prisma } from '@prisma/client'
 
 import { CAMPAIGN_DELIVERY } from '@/app/_campaigns/catalog'
 
+import { aiEnabled } from '@/core/config'
 import { prisma, runInTenantReadScope, runInTenantScope } from '@/core/db'
 import { toPersianDigits } from '@/core/localization'
 import type { IconName } from '@/core/components/icons'
@@ -72,16 +73,13 @@ import {
   ensureBuiltInGroups,
 } from '@/modules/audience-groups'
 import { ASSISTANT_LOW_CONFIDENCE_HINT } from '@/modules/campaign-assistant'
-import { requireStaffPanel } from '@/app/_shell/session'
+import { Permission } from '@/core/constants'
+import { requirePanelPermission } from '@/app/_shell/session'
 
 import { AudienceGroupsCard, type GroupCard } from './_components/AudienceGroupsCard'
 import { CampaignsKpi } from './_components/CampaignsKpi'
 import { CampaignsTable, type CampaignRowView } from './_components/CampaignsTable'
-import {
-  CampaignWorkspace,
-  type GroupOption,
-  type TypeCard,
-} from './_components/CampaignWorkspace'
+import { CampaignWorkspace, type GroupOption, type TypeCard } from './_components/CampaignWorkspace'
 import { NewCampaignButton } from './_components/NewCampaignButton'
 import { DeliveryOperations } from './_components/DeliveryOperations'
 import { StatusChips, type StatusChip } from './_components/StatusChips'
@@ -155,7 +153,7 @@ export default async function AdminCampaignsPage({
 }: {
   readonly searchParams: PageSearchParams
 }) {
-  const session = await requireStaffPanel('admin')
+  const session = await requirePanelPermission('admin', Permission.ManageCampaigns)
   const ctx = session.permissions
   const params = await searchParams
   const state = asString(params[STATE_PARAM])
@@ -167,7 +165,11 @@ export default async function AdminCampaignsPage({
   )
   const { campaigns, results } = await runInTenantReadScope(ctx, prisma(), async (tx) => {
     const campaigns = await listCampaigns(tx, ctx.tenantId)
-    const results = await campaignResultsForList(tx, ctx.tenantId, campaigns.map((campaign) => campaign.id))
+    const results = await campaignResultsForList(
+      tx,
+      ctx.tenantId,
+      campaigns.map((campaign) => campaign.id),
+    )
     return { campaigns, results } as const
   })
 
@@ -297,8 +299,7 @@ export default async function AdminCampaignsPage({
    * mount read the fresh param. The `presetType` is part of the key because two
    * pushes that differ only in their type must also produce a fresh mount.
    */
-  const workspaceKey =
-    params[NEW_PARAM] !== undefined ? `open-${presetType}` : 'closed'
+  const workspaceKey = params[NEW_PARAM] !== undefined ? `open-${presetType}` : 'closed'
 
   return (
     <div className="flex flex-col gap-6">
@@ -330,6 +331,7 @@ export default async function AdminCampaignsPage({
         channelOptions={CHANNEL_OPTIONS}
         conversionsByType={conversionsByType}
         lowConfidenceHint={ASSISTANT_LOW_CONFIDENCE_HINT}
+        assistant={aiEnabled()}
         chrome={ADMIN_CAMPAIGNS.wizard}
         openFromUrl={params[NEW_PARAM] !== undefined}
         presetTypeFromUrl={presetType === '' ? null : presetType}
@@ -339,7 +341,9 @@ export default async function AdminCampaignsPage({
       {delivery === null ? (
         <section className="rounded-lg border border-line bg-surface p-4">
           <h2 className="font-bold text-ink">{CAMPAIGN_DELIVERY.title}</h2>
-          <p role="status" className="mt-1 text-sm text-ink-2">{CAMPAIGN_DELIVERY.unavailable}</p>
+          <p role="status" className="mt-1 text-sm text-ink-2">
+            {CAMPAIGN_DELIVERY.unavailable}
+          </p>
         </section>
       ) : (
         <DeliveryOperations overview={delivery} />

@@ -22,25 +22,16 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { CustomerLifecycle, Role } from '@/core/constants'
+import { CustomerLifecycle, Permission, Role } from '@/core/constants'
 import { EMPTY_PERMISSION_OVERRIDES } from '@/core/tenant'
 import type { TenantContext } from '@/core/tenant'
-import {
-  asTenantId,
-  asUserId,
-  type TenantId,
-  type UserId,
-} from '@/core/types'
+import { asTenantId, asUserId, type TenantId, type UserId } from '@/core/types'
 import type { PrismaClient } from '@prisma/client'
 
-import { customerProfile, ownPatients } from '../index'
+import { customerProfile, ownPatients, searchCustomers } from '../index'
 import { NotFoundError, PermissionError } from '@/core/types'
 
-import {
-  createTestDatabase,
-  deleteTestDatabase,
-  type TestDatabase,
-} from '@/core/db/tests/database'
+import { createTestDatabase, deleteTestDatabase, type TestDatabase } from '@/core/db/tests/database'
 
 const TENANT_ID: TenantId = asTenantId('tenant-a')
 const DOCTOR_A_ID: UserId = asUserId('doctor-a')
@@ -63,6 +54,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await unscoped.$transaction([
+    unscoped.appointment.deleteMany(),
     unscoped.customer.deleteMany(),
     unscoped.membership.deleteMany(),
     unscoped.user.deleteMany(),
@@ -186,7 +178,7 @@ function managerContext(): TenantContext {
 
 /* ── DoD 8: another doctor's patient is a 404 ─────────────────────────────── */
 
-describe('a doctor naming another doctor\'s patient', () => {
+describe("a doctor naming another doctor's patient", () => {
   it('is told the record is not there and not that it is forbidden', async () => {
     const error = await customerProfile({
       tx: unscoped as never,
@@ -207,7 +199,7 @@ describe('a doctor naming another doctor\'s patient', () => {
     expect(row.primaryDoctorId).toBe(DOCTOR_A_ID)
   })
 
-  it('reads their own patient and no one else\'s', async () => {
+  it("reads their own patient and no one else's", async () => {
     const own = await customerProfile({
       tx: unscoped as never,
       ctx: doctorContext(DOCTOR_A_ID),
@@ -233,5 +225,93 @@ describe('a doctor naming another doctor\'s patient', () => {
       customerId: PATIENT_B_ID,
     })
     expect(either.id).toBe(PATIENT_B_ID)
+  })
+})
+
+describe('whose patient a customer is', () => {
+  /** A customer nobody is the primary doctor of, as the desk's own flows create them. */
+  async function walkIn(id: string, doctorId: UserId | null): Promise<void> {
+    await unscoped.customer.create({
+      data: {
+        id,
+        tenantId: TENANT_ID,
+        mobile: `0914000${id.length}00${id.length}`,
+        firstName: 'مراجع',
+        lastName: id,
+        searchName: `مراجع ${id}`,
+        lifecycle: CustomerLifecycle.Customer,
+      },
+    })
+    if (doctorId === null) return
+    await unscoped.appointment.create({
+      data: {
+        tenantId: TENANT_ID,
+        clinicId: 'clinic-a',
+        doctorId,
+        customerId: id,
+        scheduledAt: new Date('2026-10-05T08:00:00Z'),
+        localDate: '1405-07-13',
+        localTime: '11:30',
+        durationMinutes: 30,
+        status: 'SCHEDULED',
+      },
+    })
+  }
+
+  it('is the doctor’s after one appointment with them, with no primary doctor written', async () => {
+    await walkIn('walk-in', DOCTOR_A_ID)
+
+    const mine = await ownPatients({ tx: unscoped as never, ctx: doctorContext(DOCTOR_A_ID) })
+    expect(mine.map((row) => row.id).sort()).toEqual([PATIENT_A_ID, 'walk-in'].sort())
+    const profile = await customerProfile({
+      tx: unscoped as never,
+      ctx: doctorContext(DOCTOR_A_ID),
+      customerId: 'walk-in',
+    })
+    expect(profile.id).toBe('walk-in')
+
+    // And still nobody else's.
+    const theirs = await ownPatients({ tx: unscoped as never, ctx: doctorContext(DOCTOR_B_ID) })
+    expect(theirs.map((row) => row.id)).toEqual([PATIENT_B_ID])
+    await expect(
+      customerProfile({
+        tx: unscoped as never,
+        ctx: doctorContext(DOCTOR_B_ID),
+        customerId: 'walk-in',
+      }),
+    ).rejects.toBeInstanceOf(NotFoundError)
+  })
+
+  it('keeps the search to a doctor’s own patients until «همه‌ی مشتریان» is ticked', async () => {
+    await walkIn('stranger', null)
+
+    const own = await searchCustomers({ tx: unscoped as never, ctx: doctorContext(DOCTOR_A_ID) })
+    expect(own.map((row) => row.id)).toEqual([PATIENT_A_ID])
+    const byName = await searchCustomers({
+      tx: unscoped as never,
+      ctx: doctorContext(DOCTOR_A_ID),
+      query: 'مراجع',
+    })
+    expect(byName.map((row) => row.id)).toEqual([PATIENT_A_ID])
+
+    const widened: TenantContext = {
+      ...doctorContext(DOCTOR_A_ID),
+      overrides: { granted: [Permission.ViewAllCustomers], revoked: [] },
+    }
+    const all = await searchCustomers({ tx: unscoped as never, ctx: widened, query: 'مراجع' })
+    expect(all.map((row) => row.id).sort()).toEqual([PATIENT_A_ID, PATIENT_B_ID, 'stranger'].sort())
+    await expect(
+      customerProfile({ tx: unscoped as never, ctx: widened, customerId: 'stranger' }),
+    ).resolves.toMatchObject({ id: 'stranger' })
+  })
+
+  it('refuses the search to a doctor whose customer permission was taken away', async () => {
+    const none: TenantContext = {
+      ...doctorContext(DOCTOR_A_ID),
+      overrides: { granted: [], revoked: [Permission.ViewOwnCustomerRecords] },
+    }
+    await expect(searchCustomers({ tx: unscoped as never, ctx: none })).rejects.toBeInstanceOf(
+      PermissionError,
+    )
   })
 })

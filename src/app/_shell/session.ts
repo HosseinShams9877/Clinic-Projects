@@ -63,16 +63,13 @@ import {
 } from '@/core/db'
 import { TenantResolutionError } from '@/core/db/context'
 import { realClock } from '@/core/lib/clock'
-import {
-  asClinicId,
-  asCustomerId,
-  asUserId,
-  type CustomerId,
-  type TenantId,
-} from '@/core/types'
+import { asClinicId, asCustomerId, asUserId, type CustomerId, type TenantId } from '@/core/types'
 import type { TenantContext } from '@/core/tenant'
 import { SESSION_COOKIE, renewSession } from '@/modules/auth'
 import { assertStaffLicense, StaffLicenseError } from '@/modules/license'
+
+import type { Permission } from '@/core/constants'
+import { can } from '@/modules/roles-permissions'
 
 import type { Panel } from './navigation'
 import { ROLE_PANEL } from './navigation'
@@ -128,6 +125,26 @@ export async function requireStaffPanel(panel: Panel): Promise<PanelSession> {
     if (error instanceof Error) redirect('/login')
     throw error
   }
+}
+
+/**
+ * Resolves the staff session of a page that a permission opens, or sends the person
+ * to their panel's home.
+ *
+ * The sidebar hides a page the person may not open, and hiding is not closing: the
+ * address still answers. Every page that a sidebar entry gates calls this with the
+ * same permission, so a tick that was taken away closes the page and not only its
+ * link. Several permissions mean any one of them opens it.
+ */
+export async function requirePanelPermission(
+  panel: Panel,
+  ...anyOf: readonly Permission[]
+): Promise<PanelSession> {
+  const session = await requireStaffPanel(panel)
+  if (anyOf.length > 0 && !anyOf.some((permission) => can(session.permissions, permission))) {
+    redirect(panelPath(panel))
+  }
+  return session
 }
 
 /**

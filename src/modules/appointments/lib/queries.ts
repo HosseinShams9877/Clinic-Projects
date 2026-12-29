@@ -8,8 +8,10 @@ import type { TransactionClient } from '@/core/db/scope'
 import { jalaliWeek, type LocalDate } from '@/core/localization'
 
 import { AppointmentStatus } from '@/core/constants'
+import { doctorRanges } from './availability'
+import { readBookingSettings } from './settings'
 import { CARTABLE_STATUSES } from './status'
-import { workingRange } from './slots'
+import { rangeOf } from './slots'
 
 const CARTABLE_STATUS_FILTER: string[] = [...CARTABLE_STATUSES]
 
@@ -222,13 +224,21 @@ export interface DoctorDayWindow {
   readonly ranges: readonly DoctorDayRange[]
 }
 
+/**
+ * Every doctor's working ranges on one weekday, as the day grid draws them.
+ *
+ * Built with the same `doctorRanges` the booking guard uses, so a column the grid
+ * draws is a column a booking is accepted in: every shift of the weekday counts, a
+ * doctor's own ranges replace their default row, and a doctor on the default row is
+ * cut to the clinic's configured slot length rather than a fixed thirty minutes.
+ */
 export async function doctorWindowsOnDay(args: {
   readonly tx: TransactionClient
   readonly tenantId: string
   readonly clinicId: string | null
   readonly weekday: number
 }): Promise<readonly DoctorDayWindow[]> {
-  const [shifts, hoursRows, rangeRows] = await Promise.all([
+  const [shifts, hoursRows, rangeRows, settings] = await Promise.all([
     args.tx.clinicShift.findMany({
       where: { tenantId: args.tenantId, clinicId: args.clinicId ?? undefined, weekday: args.weekday },
       select: { startTime: true, endTime: true },
@@ -254,49 +264,58 @@ export async function doctorWindowsOnDay(args: {
         doctor: { select: { id: true, firstName: true, lastName: true } },
       },
     }),
+    readBookingSettings(args.tx, args.tenantId),
   ])
 
-  const shift = shifts[0] ?? null
-  if (shift === null) return []
+  if (shifts.length === 0) return []
+  const clinicRanges = shifts.map(rangeOf)
 
-  const byDoctor = new Map<string, { name: string; ranges: DoctorDayRange[] }>()
-  const doctorsWithOverride = new Set(rangeRows.map((row) => row.doctor.id))
-
-  for (const row of rangeRows) {
-    const range = workingRange({ shift, hours: { startTime: row.startTime, endTime: row.endTime } })
-    if (range === null) continue
-    const existing = byDoctor.get(row.doctor.id)
-    const next: DoctorDayRange = { startMinute: range.start, endMinute: range.end, slotMinutes: row.slotMinutes }
-    if (existing === undefined) {
-      byDoctor.set(row.doctor.id, { name: personName(row.doctor.firstName, row.doctor.lastName), ranges: [next] })
-    } else {
-      existing.ranges.push(next)
-    }
+  interface DoctorRows {
+    readonly name: string
+    readonly shiftRanges: { startTime: string; endTime: string; slotMinutes: number }[]
+    readonly workingHours: { startTime: string; endTime: string }[]
   }
-
-  for (const row of hoursRows) {
-    if (doctorsWithOverride.has(row.doctor.id)) continue
-    const range = workingRange({ shift, hours: { startTime: row.startTime, endTime: row.endTime } })
-    if (range === null) continue
-    const existing = byDoctor.get(row.doctor.id)
-    const next: DoctorDayRange = { startMinute: range.start, endMinute: range.end, slotMinutes: 30 }
-    if (existing === undefined) {
-      byDoctor.set(row.doctor.id, { name: personName(row.doctor.firstName, row.doctor.lastName), ranges: [next] })
-    } else {
-      existing.ranges.push(next)
+  const byDoctor = new Map<string, DoctorRows>()
+  const rowsOf = (doctor: {
+    id: string
+    firstName: string
+    lastName: string | null
+  }): DoctorRows => {
+    const existing = byDoctor.get(doctor.id)
+    if (existing !== undefined) return existing
+    const created: DoctorRows = {
+      name: personName(doctor.firstName, doctor.lastName),
+      shiftRanges: [],
+      workingHours: [],
     }
+    byDoctor.set(doctor.id, created)
+    return created
   }
+  for (const row of rangeRows) rowsOf(row.doctor).shiftRanges.push(row)
+  for (const row of hoursRows) rowsOf(row.doctor).workingHours.push(row)
 
-  return [...byDoctor.entries()].map(([id, w]) => {
-    const ordered = [...w.ranges].sort((a, b) => a.startMinute - b.startMinute)
-    return {
+  const windows: DoctorDayWindow[] = []
+  for (const [id, rows] of byDoctor) {
+    const ranges = doctorRanges({
+      shifts: clinicRanges,
+      shiftRanges: rows.shiftRanges,
+      workingHours: rows.workingHours,
+      defaultStep: settings.slotDurationMinutes,
+    }).map((range) => ({
+      startMinute: range.start,
+      endMinute: range.end,
+      slotMinutes: range.step,
+    }))
+    if (ranges.length === 0) continue
+    windows.push({
       id,
-      name: w.name,
-      startMinute: Math.min(...ordered.map((r) => r.startMinute)),
-      endMinute: Math.max(...ordered.map((r) => r.endMinute)),
-      ranges: ordered,
-    }
-  })
+      name: rows.name,
+      startMinute: Math.min(...ranges.map((range) => range.startMinute)),
+      endMinute: Math.max(...ranges.map((range) => range.endMinute)),
+      ranges,
+    })
+  }
+  return windows
 }
 
 export async function unrecordedOnDay(args: {

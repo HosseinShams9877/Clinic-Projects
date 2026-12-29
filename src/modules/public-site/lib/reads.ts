@@ -3,9 +3,8 @@
  */
 
 import type { LocalDate } from '@/core/localization'
-import { readBookingSettings } from '@/modules/appointments'
+import { freeTimesOf, loadDoctorDayAvailability, readBookingSettings } from '@/modules/appointments'
 import type { TransactionClient } from '@/core/db/scope'
-import { jalaliWeekday } from '@/core/localization'
 
 /** One service card, as the public pages render it. */
 export interface PublicService {
@@ -242,6 +241,16 @@ export async function publicClinicImages(
 
 /**
  * The slots the booking wizard offers for one service on one day.
+ *
+ * Built on the appointments module's own day read (`loadDoctorDayAvailability`), which
+ * is the read the booking guard decides with — so a time offered here is a time
+ * `bookPublicAppointment` accepts. That read is where the rules live: every shift of
+ * the weekday, the doctor's own ranges, the clinic's configured slot length, the
+ * holiday toggle, and an offered time is one where the **service's whole duration**
+ * overlaps no live appointment and no closed hour.
+ *
+ * Each slot carries the service's duration, because that is how long the session the
+ * visitor is about to book will hold.
  */
 export async function publicSlotsForDay(args: {
   readonly tx: TransactionClient
@@ -252,7 +261,6 @@ export async function publicSlotsForDay(args: {
   readonly localDate: LocalDate
 }): Promise<readonly { readonly time: string; readonly durationMinutes: number }[]> {
   const settings = await readBookingSettings(args.tx, args.tenantId)
-  const weekday = jalaliWeekday(args.localDate)
 
   // The service a customer picked is user input, and the slots step runs before
   // the booking validates it: without this check, a `serviceId` the tenant does
@@ -264,91 +272,23 @@ export async function publicSlotsForDay(args: {
   // booking gives, not a reason to hide the day.
   const service = await args.tx.service.findFirst({
     where: { id: args.serviceId, tenantId: args.tenantId },
-    select: { id: true },
+    select: { id: true, durationMinutes: true },
   })
   if (service === null) return []
 
-  const [shift, workingHours, shiftRanges, rows, holiday] = await Promise.all([
-    args.tx.clinicShift.findFirst({
-      where: { tenantId: args.tenantId, clinicId: args.clinicId ?? undefined, weekday },
-      select: { startTime: true, endTime: true },
-    }),
-    args.tx.doctorWorkingHours.findMany({
-      where: { tenantId: args.tenantId, doctorId: args.doctorId, weekday },
-      select: { startTime: true, endTime: true },
-    }),
-    args.tx.doctorShiftRange.findMany({
-      where: { tenantId: args.tenantId, doctorId: args.doctorId, weekday },
-      select: { startTime: true, endTime: true, slotMinutes: true },
-      orderBy: { startTime: 'asc' },
-    }),
-    args.tx.appointment.findMany({
-      where: {
-        tenantId: args.tenantId,
-        doctorId: args.doctorId,
-        localDate: args.localDate,
-      },
-      select: { localTime: true, durationMinutes: true, isSlotBlock: true, status: true },
-    }),
-    args.tx.holiday.findFirst({
-      where: { tenantId: args.tenantId, localDate: args.localDate },
-      select: { id: true },
-    }),
-  ])
+  const day = await loadDoctorDayAvailability({
+    tx: args.tx,
+    tenantId: args.tenantId,
+    clinicId: args.clinicId,
+    doctorId: args.doctorId,
+    localDate: args.localDate,
+    settings,
+  })
 
-  if (shift === null) return []
-  if (holiday !== null && !settings.bookingOnHolidays) return []
-
-  const shiftStart = toMinutes(shift.startTime)
-  const shiftEnd = toMinutes(shift.endTime)
-
-  const occupied = rows
-    .filter((row) => row.isSlotBlock || (row.status !== 'CANCELLED' && row.status !== 'RESCHEDULED'))
-    .map((row) => {
-      const start = toMinutes(row.localTime)
-      return { start, end: start + row.durationMinutes }
-    })
-
-  const ranges: { start: number; end: number; step: number }[] =
-    shiftRanges.length > 0
-      ? shiftRanges.map((row) => ({
-          start: Math.max(shiftStart, toMinutes(row.startTime)),
-          end: Math.min(shiftEnd, toMinutes(row.endTime)),
-          step: row.slotMinutes,
-        }))
-      : workingHours.map((row) => ({
-          start: Math.max(shiftStart, toMinutes(row.startTime)),
-          end: Math.min(shiftEnd, toMinutes(row.endTime)),
-          step: 30,
-        }))
-
-  const free: { time: string; durationMinutes: number }[] = []
-  for (const range of ranges) {
-    if (range.end <= range.start) continue
-    let cursor = range.start
-    while (cursor + range.step <= range.end) {
-      const candidate = { start: cursor, end: cursor + range.step }
-      const taken = occupied.some(
-        (busy) => busy.start < candidate.end && busy.end > candidate.start,
-      )
-      if (!taken) {
-        const hours = Math.floor(cursor / 60)
-        const minutes = cursor % 60
-        free.push({
-          time: `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`,
-          durationMinutes: range.step,
-        })
-      }
-      cursor += range.step
-    }
-  }
-
-  return free.sort((a, b) => a.time.localeCompare(b.time))
-}
-
-function toMinutes(value: string): number {
-  const [hours, minutes] = value.split(':').map(Number)
-  return (hours ?? 0) * 60 + (minutes ?? 0)
+  return freeTimesOf(day, service.durationMinutes).map((time) => ({
+    time,
+    durationMinutes: service.durationMinutes,
+  }))
 }
 
 /**

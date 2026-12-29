@@ -24,6 +24,7 @@ import { asClinicId, asTenantId, asUserId, type TenantId, type UserId } from '@/
 import type { PrismaClient } from '@prisma/client'
 
 import { collectAutomaticCandidates } from '@/modules/notifications'
+import { readReminderLeadHours } from '../lib/triggers'
 import { ensureDefaultTemplates } from '@/modules/messages'
 
 import { createTestDatabase, deleteTestDatabase, type TestDatabase } from '@/core/db/tests/database'
@@ -164,9 +165,13 @@ describe('DoD 1 — all seven automatic messages fire on their trigger', () => {
     await appointment(AppointmentStatus.Booked, {
       createdAt: new Date('2026-10-05T07:00:00Z'),
     })
+    // The reminder's fact: a session two hours away, inside the default three-hour
+    // lead time. (It used to be "any session on the next local day", whatever the
+    // clinic's «یادآوری پیش از نوبت» said.)
     await appointment(AppointmentStatus.Booked, {
-      localDate: '1405-07-14',
-      localTime: '10:00',
+      scheduledAt: new Date('2026-10-05T10:00:00Z'),
+      localDate: '1405-07-13',
+      localTime: '13:30',
     })
     await appointment(AppointmentStatus.Completed, {
       resultRecordedAt: new Date('2026-10-05T06:00:00Z'),
@@ -249,5 +254,144 @@ describe('DoD 1 — all seven automatic messages fire on their trigger', () => {
     expect(laterKinds).not.toContain('SURVEY')
     expect(laterKinds).toContain('NEXT_SESSION_REMINDER')
     expect(laterKinds).toContain('BALANCE_REMINDER')
+  })
+})
+
+describe('APPOINTMENT_REMINDER — the clinic reminder lead time', () => {
+  const HOUR_MS = 60 * 60 * 1000
+
+  /** A booked session `hours` from `NOW` (negative is the past). */
+  function sessionIn(hours: number, extra: Record<string, unknown> = {}): Promise<string> {
+    return appointment(AppointmentStatus.Booked, {
+      scheduledAt: new Date(NOW.getTime() + hours * HOUR_MS),
+      // A created-at outside the confirmation's lookback, so the only kind a booked
+      // session can make due here is the reminder.
+      createdAt: new Date('2026-09-01T08:00:00Z'),
+      ...extra,
+    })
+  }
+
+  /** Stores the «نوبتدهی» timings blob the way the settings tab writes it. */
+  async function setLeadHours(reminderLeadHours: unknown): Promise<void> {
+    await unscoped.tenantSettings.update({
+      where: { tenantId: TENANT_ID },
+      data: {
+        appointmentSettings: JSON.stringify({
+          slotDurationMinutes: 30,
+          reminderLeadHours,
+          bookingHoldMinutes: 15,
+        }),
+      },
+    })
+  }
+
+  async function reminders(now: Date = NOW) {
+    const candidates = await collectAutomaticCandidates(unscoped as never, TENANT_ID, now)
+    return candidates.filter((candidate) => candidate.kind === 'APPOINTMENT_REMINDER')
+  }
+
+  it('is three hours for a clinic that never set it', async () => {
+    await expect(readReminderLeadHours(unscoped as never, TENANT_ID)).resolves.toBe(3)
+
+    await sessionIn(4)
+    expect(await reminders()).toHaveLength(0)
+
+    await sessionIn(2, { localTime: '13:30' })
+    const due = await reminders()
+    expect(due).toHaveLength(1)
+    expect(due[0]?.values.time).toBe('13:30')
+  })
+
+  it('includes a session exactly the lead time away and excludes one a minute further', async () => {
+    await sessionIn(3)
+    expect(await reminders()).toHaveLength(1)
+
+    await unscoped.appointment.deleteMany()
+    await appointment(AppointmentStatus.Booked, {
+      scheduledAt: new Date(NOW.getTime() + 3 * HOUR_MS + 60_000),
+      createdAt: new Date('2026-09-01T08:00:00Z'),
+    })
+    expect(await reminders()).toHaveLength(0)
+  })
+
+  it('reaches a session tomorrow once the manager sets twenty-four hours', async () => {
+    await sessionIn(20)
+    expect(await reminders()).toHaveLength(0)
+
+    await setLeadHours(24)
+
+    await expect(readReminderLeadHours(unscoped as never, TENANT_ID)).resolves.toBe(24)
+    expect(await reminders()).toHaveLength(1)
+  })
+
+  it('stops reaching a session two hours away once the manager sets one hour', async () => {
+    await sessionIn(2)
+    expect(await reminders()).toHaveLength(1)
+
+    await setLeadHours(1)
+
+    expect(await reminders()).toHaveLength(0)
+    // … and reports it again when the clock has moved to within the hour.
+    expect(await reminders(new Date(NOW.getTime() + 90 * 60_000))).toHaveLength(1)
+  })
+
+  it('never reports a session that has already started', async () => {
+    await sessionIn(-1)
+    await sessionIn(0)
+
+    expect(await reminders()).toHaveLength(0)
+  })
+
+  it('reports only a live session of a customer — not a cancelled one, not a closed hour', async () => {
+    await appointment(AppointmentStatus.Cancelled, {
+      scheduledAt: new Date(NOW.getTime() + HOUR_MS),
+    })
+    await sessionIn(2, { isSlotBlock: true, customerId: null })
+
+    expect(await reminders()).toHaveLength(0)
+
+    await appointment(AppointmentStatus.AwaitingArrival, {
+      scheduledAt: new Date(NOW.getTime() + HOUR_MS),
+    })
+    expect(await reminders()).toHaveLength(1)
+  })
+
+  it('keeps one reminder per customer — the earliest session in the window', async () => {
+    await sessionIn(2.5, { localTime: '14:00' })
+    await sessionIn(1, { localTime: '12:30' })
+
+    const due = await reminders()
+
+    expect(due).toHaveLength(1)
+    expect(due[0]?.values.time).toBe('12:30')
+  })
+
+  it('is the same answer on every read, so the ledger is what sends it once', async () => {
+    await sessionIn(2)
+
+    const first = await reminders()
+    const second = await reminders()
+
+    expect(second).toEqual(first)
+  })
+
+  it.each([0, -5, 2.5, '24', null])(
+    'falls back to three hours for a stored lead time of %j',
+    async (stored) => {
+      await setLeadHours(stored)
+
+      await expect(readReminderLeadHours(unscoped as never, TENANT_ID)).resolves.toBe(3)
+    },
+  )
+
+  it('falls back to three hours for a blob that is not JSON, and for no settings row', async () => {
+    await unscoped.tenantSettings.update({
+      where: { tenantId: TENANT_ID },
+      data: { appointmentSettings: 'not json' },
+    })
+    await expect(readReminderLeadHours(unscoped as never, TENANT_ID)).resolves.toBe(3)
+
+    await unscoped.tenantSettings.deleteMany()
+    await expect(readReminderLeadHours(unscoped as never, TENANT_ID)).resolves.toBe(3)
   })
 })

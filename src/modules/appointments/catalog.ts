@@ -32,6 +32,7 @@ export type AppointmentsMessageKey =
   | 'appointment.closed'
   | 'appointment.illegalTransition'
   | 'appointment.quickBookDisabled'
+  | 'appointment.closeOwnHoursDisabled'
   | 'appointment.notFound'
   | 'appointment.blockOverlapsBooking'
   | 'appointment.depositRequired'
@@ -55,11 +56,17 @@ export const MESSAGES: Readonly<Record<AppointmentsMessageKey, string>> = {
 
   'appointment.illegalTransition': `این نوبت در حال حاضر قابل تغییر نیست. صفحه را دوباره بارگذاری کنید و دوباره تلاش کنید.`,
 
-  'appointment.quickBookDisabled': `ثبت سریع نوبت برای پزشک غیرفعال است. از مدیر کلینیک بخواهید آن را در تنظیمات فعال کند.`,
+  // Toggle 1 is off: a doctor may not write a booking, by the shortcut or by the
+  // ordinary dialog. The fix is the manager's, on the settings page.
+  'appointment.quickBookDisabled': `ثبت نوبت توسط پزشک غیرفعال است. از مدیر کلینیک بخواهید آن را در تنظیمات فعال کند.`,
+
+  // Toggle 2 is off: a doctor may not close their own hours without a manager. The
+  // sentence names both ways forward — the leave request, which is always open, and
+  // the switch only the manager can turn.
+  'appointment.closeOwnHoursDisabled': `بستن ساعت توسط پزشک غیرفعال است. درخواست مرخصی ثبت کنید یا از مدیر کلینیک بخواهید این اختیار را در تنظیمات فعال کند.`,
 
   'appointment.notFound': 'این نوبت پیدا نشد.',
-   'appointment.shortenConfirmRequired': 'مدت این خدمت از مدت نوبت این پزشک بیشتر است.',
-
+  'appointment.shortenConfirmRequired': 'مدت این خدمت از مدت نوبت این پزشک بیشتر است.',
 
   // A block that would cover a booking the clinic already has cannot be created;
   // the sentence names the conflict so the receptionist knows which row to look at.
@@ -76,7 +83,8 @@ export const MESSAGES: Readonly<Record<AppointmentsMessageKey, string>> = {
 
   // A doctor's working-hours form sent a weekday outside 0–6 or a window that ends
   // before it starts. The desk fixes the field; the sentence names the shape, not the row.
-  'appointment.invalidWorkingHours': 'ساعت کاری نامعتبر است: زمان پایان باید بعد از زمان شروع باشد.',
+  'appointment.invalidWorkingHours':
+    'ساعت کاری نامعتبر است: زمان پایان باید بعد از زمان شروع باشد.',
 }
 
 /* ── §4.3 The 8 states, as §2.2's table labels them ───────────────────────── */

@@ -110,6 +110,95 @@ function slotsInRange(range: Range, day: SlotDay): Slot[] {
   return slots
 }
 
+/* ── Ranges: the arithmetic every slot surface shares ─────────────────────── */
+
+/** A working range and the step its start times are cut to. */
+export interface SteppedRange extends Range {
+  /** The distance between two offered start times, in minutes. */
+  readonly step: number
+}
+
+/** Whether two half-open ranges share at least one minute. */
+export function rangesOverlap(a: Range, b: Range): boolean {
+  return a.start < b.end && b.start < a.end
+}
+
+/** A stored `HH:mm` pair as a half-open minute range. */
+export function rangeOf(row: { readonly startTime: string; readonly endTime: string }): Range {
+  return { start: minutes(row.startTime), end: minutes(row.endTime) }
+}
+
+/**
+ * The union of a set of ranges, as disjoint ranges in start order.
+ *
+ * Two shifts that touch — ۹ تا ۱۳ and ۱۳ تا ۱۷ — are one range, because a session
+ * that starts in the first and ends in the second never leaves the clinic's hours.
+ * An empty or inverted range contributes nothing.
+ */
+export function mergeRanges(ranges: readonly Range[]): readonly Range[] {
+  const ordered = ranges
+    .filter((range) => range.end > range.start)
+    .sort((a, b) => a.start - b.start)
+  const merged: Range[] = []
+  for (const range of ordered) {
+    const last = merged[merged.length - 1]
+    if (last !== undefined && range.start <= last.end) {
+      merged[merged.length - 1] = { start: last.start, end: Math.max(last.end, range.end) }
+    } else {
+      merged.push({ start: range.start, end: range.end })
+    }
+  }
+  return merged
+}
+
+/**
+ * The parts of one doctor window that fall inside the clinic's shifts.
+ *
+ * Every shift of the weekday counts: the clinic's hours are the union of its shifts,
+ * and a doctor who works ۹ تا ۲۰ in a clinic open ۹ تا ۱۳ and ۱۶ تا ۲۰ has two
+ * bookable parts with the afternoon break absent between them.
+ */
+export function insideShifts(shifts: readonly Range[], window: Range): readonly Range[] {
+  const parts: Range[] = []
+  for (const shift of mergeRanges(shifts)) {
+    const start = Math.max(shift.start, window.start)
+    const end = Math.min(shift.end, window.end)
+    if (end > start) parts.push({ start, end })
+  }
+  return parts
+}
+
+/**
+ * The start minutes a booking of `durationMinutes` can still take.
+ *
+ * One walk, used by every surface that offers a time, so the staff popup, the public
+ * wizard and the customer panel cannot disagree with the booking guard:
+ *
+ * 1. The candidates are each range's start stepped by the range's own step.
+ * 2. A candidate is kept only when the whole booking fits before the range ends.
+ * 3. A candidate is dropped when **any** busy range overlaps `[start, start +
+ *    duration)` — a booking, a closed hour, a longer session that began earlier.
+ *
+ * `durationMinutes` is the service's length; `null` is a caller that has no service
+ * yet, and then the booking is taken to be one step long.
+ */
+export function freeStarts(args: {
+  readonly ranges: readonly SteppedRange[]
+  readonly busy: readonly Range[]
+  readonly durationMinutes: number | null
+}): readonly number[] {
+  const starts = new Set<number>()
+  for (const range of args.ranges) {
+    if (!Number.isFinite(range.step) || range.step < 1) continue
+    const length = args.durationMinutes ?? range.step
+    for (let start = range.start; start + length <= range.end; start += range.step) {
+      const candidate: Range = { start, end: start + length }
+      if (!args.busy.some((held) => rangesOverlap(held, candidate))) starts.add(start)
+    }
+  }
+  return [...starts].sort((a, b) => a - b)
+}
+
 /** The blocks covering `localDate` for this doctor, as minute ranges. */
 export function blockRanges(
   rows: ReadonlyArray<{

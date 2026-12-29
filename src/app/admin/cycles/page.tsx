@@ -55,7 +55,7 @@ import {
   monthName,
   toPersianDigits,
 } from '@/core/localization'
-import { CycleStatus } from '@/core/constants'
+import { CycleStatus, Permission } from '@/core/constants'
 import { cx } from '@/core/lib'
 import { Icon } from '@/core/components/icons'
 import type { IconName } from '@/core/components/icons'
@@ -72,7 +72,7 @@ import {
 import { listServices } from '@/modules/services'
 import { Pagination, paginate, pageFromParam } from '@/app/_components/Pagination'
 import { ProgressBar } from '@/app/_components/ProgressBar'
-import { requireStaffPanel } from '@/app/_shell/session'
+import { requirePanelPermission } from '@/app/_shell/session'
 
 export const metadata: Metadata = { title: CYCLES_PAGE.admin.title }
 
@@ -103,7 +103,7 @@ export default async function AdminCyclesPage({
 }: {
   readonly searchParams: PageSearchParams
 }) {
-  const session = await requireStaffPanel('admin')
+  const session = await requirePanelPermission('admin', Permission.ActOnCycles)
   const params = await searchParams
   const tab = tabFromParam(params.tab)
   const filter = filterFromParam(params.filter)
@@ -133,7 +133,9 @@ export default async function AdminCyclesPage({
   })
 
   const today = fromUtcInstant(now, data.offset).localDate
-  const open = data.rows.filter((row) => (OPEN_CYCLE_STATUSES as readonly string[]).includes(row.status))
+  const open = data.rows.filter((row) =>
+    (OPEN_CYCLE_STATUSES as readonly string[]).includes(row.status),
+  )
   const dueRows = open
     .filter((row) => row.nextDueDate !== null)
     .sort((a, b) => (a.nextDueDate!.getTime() < b.nextDueDate!.getTime() ? -1 : 1))
@@ -161,8 +163,8 @@ export default async function AdminCyclesPage({
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-bold text-ink">{CYCLES_PAGE.admin.title}</h1>
           <p className="text-sm text-ink-2">
-            {formatNumber(open.length)} {ADMIN_CYCLES.subActive} · {formatNumber(dueOverdue(dueRows, today, data.offset).length)}{' '}
-            {ADMIN_CYCLES.subDue}
+            {formatNumber(open.length)} {ADMIN_CYCLES.subActive} ·{' '}
+            {formatNumber(dueOverdue(dueRows, today, data.offset).length)} {ADMIN_CYCLES.subDue}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -249,7 +251,12 @@ function CyclesKpi({
   readonly activeCount: number
   readonly completionRate: number
 }) {
-  const tiles: readonly { readonly label: string; readonly value: string; readonly icon: IconName; readonly tone: string }[] = [
+  const tiles: readonly {
+    readonly label: string
+    readonly value: string
+    readonly icon: IconName
+    readonly tone: string
+  }[] = [
     {
       label: ADMIN_CYCLES.kpi.overdue,
       value: toPersianDigits(overdueCount),
@@ -308,7 +315,11 @@ function CyclesTabs({
   readonly dueCount: number
   readonly activeCount: number
 }) {
-  const tabs: readonly { readonly view: CyclesTab; readonly label: string; readonly count: number }[] = [
+  const tabs: readonly {
+    readonly view: CyclesTab
+    readonly label: string
+    readonly count: number
+  }[] = [
     { view: 'due', label: ADMIN_CYCLES.tabs.due, count: dueCount },
     { view: 'active', label: ADMIN_CYCLES.tabs.active, count: activeCount },
   ]
@@ -330,7 +341,9 @@ function CyclesTabs({
             )}
           >
             {item.label}
-            <span className="ms-1 text-[0.7em] opacity-70 tabular-nums">{formatNumber(item.count)}</span>
+            <span className="ms-1 text-[0.7em] opacity-70 tabular-nums">
+              {formatNumber(item.count)}
+            </span>
           </Link>
         )
       })}
@@ -463,9 +476,13 @@ function DueRow({
       <td className="px-4 py-3 text-ink-3 tabular-nums">
         {row.lastSessionAt === null ? '—' : formatDate(dateToLocalDate(row.lastSessionAt), 'short')}
       </td>
-      <td className="px-4 py-3 font-semibold text-ink tabular-nums">{due === null ? '—' : formatDayMonth(due)}</td>
+      <td className="px-4 py-3 font-semibold text-ink tabular-nums">
+        {due === null ? '—' : formatDayMonth(due)}
+      </td>
       <td className="px-4 py-3 text-ink-3 tabular-nums">{intervalLabel(row.intervalDays)}</td>
-      <td className="px-4 py-3">{state === null ? <span className="text-ink-3">—</span> : <DueStateBadge state={state} />}</td>
+      <td className="px-4 py-3">
+        {state === null ? <span className="text-ink-3">—</span> : <DueStateBadge state={state} />}
+      </td>
       <td className="px-4 py-3">
         {row.lastContactAt === null ? (
           <span className="inline-flex rounded-pill bg-neutral-bg px-2 py-1 text-xs font-semibold text-ink-3">
@@ -494,7 +511,11 @@ function DueChips({
   readonly overdueCount: number
   readonly nearCount: number
 }) {
-  const chips: readonly { readonly key: DueFilter; readonly label: string; readonly count: number }[] = [
+  const chips: readonly {
+    readonly key: DueFilter
+    readonly label: string
+    readonly count: number
+  }[] = [
     { key: 'all', label: ADMIN_CYCLES.filterAll, count: total },
     { key: 'overdue', label: ADMIN_CYCLES.filterOverdue, count: overdueCount },
     { key: 'near', label: ADMIN_CYCLES.filterNear, count: nearCount },
@@ -507,7 +528,11 @@ function DueChips({
         return (
           <Link
             key={chip.key}
-            href={chip.key === 'all' ? `${BASE_PATH}?tab=due` : `${BASE_PATH}?tab=due&filter=${chip.key}`}
+            href={
+              chip.key === 'all'
+                ? `${BASE_PATH}?tab=due`
+                : `${BASE_PATH}?tab=due&filter=${chip.key}`
+            }
             aria-current={active ? 'page' : undefined}
             className={cx(
               'shrink-0 rounded-xs border px-3 py-[6px] text-xs font-semibold no-underline',
@@ -517,7 +542,9 @@ function DueChips({
             )}
           >
             {chip.label}
-            <span className="ms-1 text-[0.7em] opacity-70 tabular-nums">{formatNumber(chip.count)}</span>
+            <span className="ms-1 text-[0.7em] opacity-70 tabular-nums">
+              {formatNumber(chip.count)}
+            </span>
           </Link>
         )
       })}
@@ -539,7 +566,10 @@ function ActiveTable({
   serviceDefaults,
 }: {
   readonly rows: readonly CycleRow[]
-  readonly serviceDefaults: ReadonlyMap<string, { readonly intervalDays: number; readonly totalSessions: number }>
+  readonly serviceDefaults: ReadonlyMap<
+    string,
+    { readonly intervalDays: number; readonly totalSessions: number }
+  >
 }) {
   if (rows.length === 0) {
     return (
@@ -567,13 +597,16 @@ function ActiveTable({
             const defaults = serviceDefaults.get(row.serviceId) ?? null
             const customized =
               defaults !== null &&
-              (defaults.intervalDays !== row.intervalDays || defaults.totalSessions !== row.totalSessions)
+              (defaults.intervalDays !== row.intervalDays ||
+                defaults.totalSessions !== row.totalSessions)
             return (
               <tr key={row.id} className="border-b border-line last:border-b-0 hover:bg-surface-2">
                 <td className="px-4 py-3 font-semibold text-ink">{row.customerName}</td>
                 <td className="px-4 py-3 text-ink-2">{row.serviceName}</td>
                 <td className="px-4 py-3 text-end text-ink-3 tabular-nums">
-                  {defaults === null ? '—' : planLabel(defaults.intervalDays, defaults.totalSessions)}
+                  {defaults === null
+                    ? '—'
+                    : planLabel(defaults.intervalDays, defaults.totalSessions)}
                 </td>
                 <td
                   className={cx(
@@ -634,7 +667,9 @@ function DueStateBadge({ state }: { readonly state: 'overdue' | 'near' | 'inWind
           : 'bg-neutral-bg text-ink-3'
   const label = ADMIN_CYCLES.dueState[state]
   return (
-    <span className={cx('inline-flex rounded-pill px-2 py-1 text-xs font-semibold', tone)}>{label}</span>
+    <span className={cx('inline-flex rounded-pill px-2 py-1 text-xs font-semibold', tone)}>
+      {label}
+    </span>
   )
 }
 
@@ -650,7 +685,12 @@ function filterFromParam(value: string | string[] | undefined): DueFilter {
 }
 
 /** Whether a row is in the filter the chip bar names. */
-function matchesFilter(row: CycleRow, filter: DueFilter, today: string, utcOffsetMinutes: number): boolean {
+function matchesFilter(
+  row: CycleRow,
+  filter: DueFilter,
+  today: string,
+  utcOffsetMinutes: number,
+): boolean {
   if (filter === 'all') return true
   const due = row.nextDueDate === null ? null : dueLocalDate(row, utcOffsetMinutes)
   if (due === null) return false
@@ -659,7 +699,11 @@ function matchesFilter(row: CycleRow, filter: DueFilter, today: string, utcOffse
 }
 
 /** The rows whose due day has passed. */
-function dueOverdue(rows: readonly CycleRow[], today: string, utcOffsetMinutes: number): readonly CycleRow[] {
+function dueOverdue(
+  rows: readonly CycleRow[],
+  today: string,
+  utcOffsetMinutes: number,
+): readonly CycleRow[] {
   return rows.filter((row) => {
     if (row.nextDueDate === null) return false
     return daysBetween(today, dueLocalDate(row, utcOffsetMinutes)) < 0
@@ -667,7 +711,11 @@ function dueOverdue(rows: readonly CycleRow[], today: string, utcOffsetMinutes: 
 }
 
 /** The rows whose due day is inside the coming week. */
-function dueThisWeek(rows: readonly CycleRow[], today: string, utcOffsetMinutes: number): readonly CycleRow[] {
+function dueThisWeek(
+  rows: readonly CycleRow[],
+  today: string,
+  utcOffsetMinutes: number,
+): readonly CycleRow[] {
   return rows.filter((row) => {
     if (row.nextDueDate === null) return false
     const days = daysBetween(today, dueLocalDate(row, utcOffsetMinutes))
@@ -701,7 +749,9 @@ function daysBetween(from: string, to: string): number {
 
 /** The completed share of the courses that have ended, as a rate the tile reads. */
 function completionRate(rows: readonly CycleRow[]): number {
-  const closed = rows.filter((row) => row.status === CycleStatus.Completed || row.status === CycleStatus.Abandoned)
+  const closed = rows.filter(
+    (row) => row.status === CycleStatus.Completed || row.status === CycleStatus.Abandoned,
+  )
   if (closed.length === 0) return 0
   const completed = closed.filter((row) => row.status === CycleStatus.Completed).length
   return completed / closed.length
@@ -709,14 +759,17 @@ function completionRate(rows: readonly CycleRow[]): number {
 
 /** One course's spacing, as the week or the month the interval counts. */
 function intervalLabel(intervalDays: number): string {
-  if (intervalDays % 7 === 0) return `${toPersianDigits(intervalDays / 7)} ${ADMIN_CYCLES.units.weeks}`
-  if (intervalDays % DAYS_PER_MONTH === 0) return `${toPersianDigits(intervalDays / DAYS_PER_MONTH)} ${ADMIN_CYCLES.units.months}`
+  if (intervalDays % 7 === 0)
+    return `${toPersianDigits(intervalDays / 7)} ${ADMIN_CYCLES.units.weeks}`
+  if (intervalDays % DAYS_PER_MONTH === 0)
+    return `${toPersianDigits(intervalDays / DAYS_PER_MONTH)} ${ADMIN_CYCLES.units.months}`
   return `${toPersianDigits(intervalDays)} ${ADMIN_CYCLES.units.days}`
 }
 
 /** One plan — a spacing and a session count — as the two columns render it. */
 function planLabel(intervalDays: number, totalSessions: number): string {
-  const sessions = totalSessions === 0 ? ADMIN_CYCLES.units.openEnded : toPersianDigits(totalSessions)
+  const sessions =
+    totalSessions === 0 ? ADMIN_CYCLES.units.openEnded : toPersianDigits(totalSessions)
   return `${intervalLabel(intervalDays)} · ${sessions} ${ADMIN_CYCLES.units.sessions}`
 }
 

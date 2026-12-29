@@ -15,16 +15,12 @@ import { Permission, Role, isMember } from '@/core/constants'
 import type { TenantContext } from '@/core/tenant'
 import type { TransactionClient } from '@/core/db/scope'
 import { isValidMobile, normalizeMobile } from '@/core/localization'
-import {
-  DomainError,
-  NotFoundError,
-  ValidationError,
-  type AppErrorOptions,
-} from '@/core/types'
+import { DomainError, NotFoundError, ValidationError, type AppErrorOptions } from '@/core/types'
 import {
   assertNotSelfEdit,
   assertOverridesAllowed,
   assertTenantKeepsRecoveryManager,
+  can,
   requirePermission,
   tenantHasRecoveryManager,
 } from '@/modules/roles-permissions'
@@ -136,8 +132,13 @@ export async function inviteStaff(args: {
       {},
     )
   }
+  assertWithinOwnReach(args.ctx, { nextRole: args.role })
   if (args.password.length === 0) {
-    throw staffValidationError('A staff member needs a password to log in with.', 'staff.passwordRequired', {})
+    throw staffValidationError(
+      'A staff member needs a password to log in with.',
+      'staff.passwordRequired',
+      {},
+    )
   }
 
   const existing = await args.tx.user.findUnique({
@@ -215,6 +216,11 @@ export async function updateMembershipPermissions(args: {
 
   const before = membership.overrides
   const after = validateOverrides(args.granted, args.revoked)
+  assertWithinOwnReach(args.ctx, {
+    subjectRole: membership.role,
+    // What is newly handed over; a grant the person already held is not this caller's gift.
+    granted: after.granted.filter((permission) => !before.granted.includes(permission)),
+  })
 
   assertOverridesAllowed(membership.role as Role, after)
 
@@ -271,6 +277,7 @@ export async function changeMembershipRole(args: {
 
   const membership = await loadMembership(args.tx, args.ctx, args.membershipId)
   assertNotSelfEdit(args.ctx, membership.userId as UserId)
+  assertWithinOwnReach(args.ctx, { subjectRole: membership.role, nextRole: args.role })
 
   const after = EMPTY_PERMISSION_OVERRIDES
   assertTenantKeepsRecoveryManager(
@@ -315,6 +322,7 @@ export async function activateMembership(args: {
   requireStaff(args.ctx)
 
   const membership = await loadMembership(args.tx, args.ctx, args.membershipId)
+  assertWithinOwnReach(args.ctx, { subjectRole: membership.role })
   const updated = await args.tx.membership.update({
     where: { id: membership.id },
     data: { isActive: true },
@@ -344,6 +352,7 @@ export async function deactivateMembership(args: {
   requireStaff(args.ctx)
 
   const membership = await loadMembership(args.tx, args.ctx, args.membershipId)
+  assertWithinOwnReach(args.ctx, { subjectRole: membership.role })
 
   const after = await snapshotsAfter(
     args.tx,
@@ -400,6 +409,7 @@ export async function updateStaffProfile(args: {
   requireStaff(args.ctx)
 
   const membership = await loadMembership(args.tx, args.ctx, args.membershipId)
+  assertWithinOwnReach(args.ctx, { subjectRole: membership.role })
   const firstName = args.firstName.trim()
   const lastName = args.lastName.trim()
   if (firstName === '') {
@@ -460,6 +470,7 @@ export async function resetStaffPassword(args: {
   }
 
   const membership = await loadMembership(args.tx, args.ctx, args.membershipId)
+  assertWithinOwnReach(args.ctx, { subjectRole: membership.role })
 
   await args.tx.user.update({
     where: { id: membership.userId },
@@ -494,6 +505,38 @@ function requireStaff(ctx: TenantContext): void {
 }
 
 /**
+ * Keeps a holder of `manage_users` who is not a manager below the managers.
+ *
+ * The permission can be ticked for a secretary or a doctor, and the staff page then
+ * opens in their panel. Without this they could make themselves a second account
+ * with the manager role, reset a manager's password, or hand out permissions they
+ * were never given — the permission would be every permission. So a non-manager
+ * may not act on a manager's membership, may not give the manager role, and may
+ * grant only what they hold themselves. A manager is not limited by it.
+ *
+ * @throws DomainError `staff.beyondOwnReach`
+ */
+function assertWithinOwnReach(
+  ctx: TenantContext,
+  change: {
+    readonly subjectRole?: string
+    readonly nextRole?: string
+    readonly granted?: readonly Permission[]
+  },
+): void {
+  if (ctx.role === Role.Manager) return
+  const beyond =
+    change.subjectRole === Role.Manager ||
+    change.nextRole === Role.Manager ||
+    (change.granted ?? []).some((permission) => !can(ctx, permission))
+  if (beyond) {
+    throw new DomainError('Only a manager may act on managers or grant what the caller lacks.', {
+      messageKey: 'staff.beyondOwnReach' satisfies StaffMessageKey,
+    })
+  }
+}
+
+/**
  * The tenant's memberships as the permission rules see them, with `membershipId`
  * replaced by the change the caller is about to commit.
  */
@@ -504,7 +547,13 @@ async function snapshotsAfter(
   role: string,
   overrides: PermissionOverrides,
   active = true,
-): Promise<readonly { readonly role: Role; readonly overrides: PermissionOverrides; readonly active: boolean }[]> {
+): Promise<
+  readonly {
+    readonly role: Role
+    readonly overrides: PermissionOverrides
+    readonly active: boolean
+  }[]
+> {
   const rows = await tx.membership.findMany({
     where: { tenantId: ctx.tenantId },
     select: { id: true, role: true, overrides: true, isActive: true },

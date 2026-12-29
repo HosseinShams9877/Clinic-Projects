@@ -41,19 +41,19 @@ import { prisma, runInTenantReadScope } from '@/core/db'
 import { ROLE_LABELS } from '@/core/localization'
 import { formatDate, todayLocalDate } from '@/core/localization'
 import { realClock } from '@/core/lib/clock'
+import { aiEnabled } from '@/core/config'
+import { PERMISSIONS } from '@/core/constants'
+import { can } from '@/modules/roles-permissions'
 import { readIdentity } from '@/modules/settings'
 
 import { PANEL_HOMES, PANEL_NAMES, PANEL_SCOPE } from '@/app/catalog'
 
+import { Capabilities } from './capabilities'
 import { PanelChrome } from './PanelChrome'
 import { loadCustomerFeed, loadStaffFeed } from './notifications'
 import type { Panel } from './navigation'
 import { customerNavigation, staffNavigation } from './navigation'
-import {
-  requireCustomerPanel,
-  requireStaffPanel,
-  type PanelSession,
-} from './session'
+import { requireCustomerPanel, requireStaffPanel, type PanelSession } from './session'
 
 /** The long Jalali date the topbar chip shows. */
 function todayLabel(): string {
@@ -77,7 +77,9 @@ async function loadClinicLabel(
   permissions: Parameters<typeof runInTenantReadScope>[0],
   tenantId: string,
 ): Promise<string> {
-  const identity = await runInTenantReadScope(permissions, prisma(), (tx) => readIdentity(tx, tenantId))
+  const identity = await runInTenantReadScope(permissions, prisma(), (tx) =>
+    readIdentity(tx, tenantId),
+  )
   return identity.clinicName.trim() || identity.tenantName.trim()
 }
 
@@ -128,9 +130,11 @@ async function StaffPanelShell({ panel, children }: PanelShellProps) {
       notifications={feed.entries}
       unreadCount={feed.unreadCount}
       notificationsHref={notificationsHrefFor(panel)}
-      nav={staffNavigation(panel, session.permissions)}
+      nav={staffNavigation(panel, session.permissions, { ai: aiEnabled() })}
     >
-      {children}
+      <Capabilities held={PERMISSIONS.filter((permission) => can(session.permissions, permission))}>
+        {children}
+      </Capabilities>
     </PanelChrome>
   )
 }

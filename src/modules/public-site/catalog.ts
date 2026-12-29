@@ -256,6 +256,25 @@ export const PUBLIC_CONTACT = {
   bookCta: 'رزرو نوبت آنلاین',
 } as const
 
+/**
+ * The joiners the working-hours line is built from (`lib/hours.ts`).
+ *
+ * The line itself is the clinic's own «ساعات کاری» rows; these are only the words
+ * between them: «شنبه تا چهارشنبه، ۰۹:۰۰ تا ۱۳:۰۰ و ۱۶:۰۰ تا ۲۰:۰۰؛ پنجشنبه، ۰۹:۰۰ تا ۱۳:۰۰».
+ */
+export const PUBLIC_HOURS = {
+  /** Between the first and last of a run of days, and between a start and an end time. */
+  to: 'تا',
+  /** Between two days, when a group is exactly two. */
+  and: 'و',
+  /** Between two shifts of one day. */
+  betweenShifts: ' و ',
+  /** Between a group's days and its hours. */
+  daysThenHours: '، ',
+  /** Between two groups. */
+  betweenGroups: '؛ ',
+} as const
+
 export const PUBLIC_PANELS = {
   title: 'ورود کاربران',
   lead: 'درخواستی که داری انتخاب کن',

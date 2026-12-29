@@ -48,6 +48,8 @@ import { revokeSession, SESSION_COOKIE } from '@/modules/auth'
 
 import { loadCustomersList } from '@/app/_customers/page-data'
 import { resolveStaffPanel, sessionToken } from './session'
+import { Permission } from '@/core/constants'
+import { can } from '@/modules/roles-permissions'
 import type { Panel } from './navigation'
 
 /**
@@ -89,7 +91,10 @@ export async function quickSearchCustomersAction(
 ): Promise<readonly TopbarSearchResult[]> {
   if (query.trim() === '') return []
   const session = await resolveStaffPanel(panel)
-  const scope = panel === 'doctor' ? 'own' : 'all'
+  // What the person may see decides the reach, not the door they came in by: a
+  // doctor given «مشاهده‌ی همه‌ی مشتریان» searches the whole file, and anyone
+  // without it only their own patients.
+  const scope = can(session.permissions, Permission.ViewAllCustomers) ? 'all' : 'own'
   const data = await runInTenantScope(session.permissions, prisma(), (tx) =>
     loadCustomersList({ tx, ctx: session.permissions, scope, query }),
   )

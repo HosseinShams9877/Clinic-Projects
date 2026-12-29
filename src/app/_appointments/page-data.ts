@@ -9,7 +9,13 @@
  * which doctors a day holds.
  */
 
-import { jalaliWeekday, timeToMinutes, asLocalTime, type LocalDate } from '@/core/localization'
+import {
+  asLocalTime,
+  jalaliWeekday,
+  minutesToTime,
+  timeToMinutes,
+  type LocalDate,
+} from '@/core/localization'
 import type { TenantContext } from '@/core/tenant'
 import type { TransactionClient } from '@/core/db/scope'
 
@@ -17,6 +23,10 @@ import {
   clinicDay,
   doctorsOnDay,
   doctorWindowsOnDay,
+  freeStarts,
+  freeTimesOf,
+  loadDoctorDayAvailability,
+  readBookingSettings,
   slotMinutesByDoctor,
   unrecordedCartable,
   unrecordedOnDay,
@@ -39,8 +49,19 @@ export type DayRows = Awaited<ReturnType<typeof clinicDay>>
 /** The columns a day grid renders, as the module's own query answers them. */
 export type DayDoctors = Awaited<ReturnType<typeof doctorsOnDay>>
 
-/** The default slot step, in minutes, when a doctor has no override. */
-const DEFAULT_SLOT_MINUTES = 30
+/**
+ * A holiday on the day a grid shows, and whether the clinic still books it.
+ *
+ * `bookable` is the `BOOKING_ON_HOLIDAYS` toggle's answer for this day. When it is
+ * `false` the day is closed: the grid offers no free cell, the popup no time, and the
+ * booking guard would refuse one anyway — the three agree because they read the same
+ * two facts.
+ */
+export interface DayHoliday {
+  readonly title: string
+  readonly isOfficial: boolean
+  readonly bookable: boolean
+}
 
 export interface DayGridData {
   readonly doctors: DayDoctors
@@ -53,6 +74,10 @@ export interface DayGridData {
   readonly workingDaysByDoctorId: Readonly<Record<string, readonly number[]>>
   readonly doctorsByServiceId: Readonly<Record<string, readonly DoctorColumn[]>>
   readonly freeSlotsByDoctorId: Readonly<Record<string, readonly string[]>>
+  /** The day's holiday, or `null` on an ordinary day. */
+  readonly holiday: DayHoliday | null
+  /** The clinic's configured slot length — the step of a doctor with no own range. */
+  readonly slotDurationMinutes: number
 }
 
 export interface ReminderCard {
@@ -70,6 +95,8 @@ export interface WeekDayData {
   readonly localDate: LocalDate
   readonly doctors: DayGridData['doctors']
   readonly rows: DayGridData['rows']
+  /** The day's holiday, or `null` on an ordinary day. */
+  readonly holiday: DayHoliday | null
 }
 
 export interface AppointmentsPageData {
@@ -85,7 +112,7 @@ export async function loadDayGrid(args: {
   readonly localDate: LocalDate
 }): Promise<DayGridData> {
   const weekday = jalaliWeekday(args.localDate)
-  const [doctors, windows, rows, unrecorded, options] = await Promise.all([
+  const [doctors, windows, rows, unrecorded, options, settings, holidays] = await Promise.all([
     doctorsOnDay({ tx: args.tx, tenantId: args.ctx.tenantId, weekday }),
     doctorWindowsOnDay({
       tx: args.tx,
@@ -101,9 +128,12 @@ export async function loadDayGrid(args: {
       localDate: args.localDate,
     }),
     loadPopupOptions({ tx: args.tx, ctx: args.ctx }),
+    readBookingSettings(args.tx, args.ctx.tenantId),
+    loadHolidays(args.tx, args.ctx.tenantId, [args.localDate]),
   ])
 
   const allRows = [...rows, ...unrecorded]
+  const holiday = holidayOn(holidays, args.localDate, settings.bookingOnHolidays)
 
   const doctorIds = doctors.map((doctor) => doctor.id)
   const mapping = { tx: args.tx, tenantId: args.ctx.tenantId, doctorIds }
@@ -116,7 +146,7 @@ export async function loadDayGrid(args: {
   const freeSlotsByDoctorId = buildFreeSlots({
     windows,
     rows: allRows,
-    slotMinutesByDoctorId,
+    closed: holiday !== null && !holiday.bookable,
   })
 
   return {
@@ -129,6 +159,8 @@ export async function loadDayGrid(args: {
     ...serviceMaps,
     workingDaysByDoctorId,
     freeSlotsByDoctorId,
+    holiday,
+    slotDurationMinutes: settings.slotDurationMinutes,
   }
 }
 
@@ -139,15 +171,63 @@ export async function loadWeek(args: {
   readonly localDate: LocalDate
 }): Promise<readonly WeekDayData[]> {
   const days = weekDays(args.localDate)
+  const [settings, holidays] = await Promise.all([
+    readBookingSettings(args.tx, args.ctx.tenantId),
+    loadHolidays(args.tx, args.ctx.tenantId, days),
+  ])
   return Promise.all(
     days.map(async (localDate) => {
       const [doctors, rows] = await Promise.all([
         doctorsOnDay({ tx: args.tx, tenantId: args.ctx.tenantId, weekday: jalaliWeekday(localDate) }),
         clinicDay({ tx: args.tx, ctx: args.ctx, clinicId: args.clinicId, localDate }),
       ])
-      return { localDate, doctors, rows }
+      return {
+        localDate,
+        doctors,
+        rows,
+        holiday: holidayOn(holidays, localDate, settings.bookingOnHolidays),
+      }
     }),
   )
+}
+
+/**
+ * One day's holiday with the toggle's answer, for a page that draws no grid of its
+ * own — the desk's first-free-slot card — and still must not offer a closed day.
+ */
+export async function loadDayHoliday(
+  tx: TransactionClient,
+  tenantId: string,
+  localDate: LocalDate,
+): Promise<DayHoliday | null> {
+  const [settings, holidays] = await Promise.all([
+    readBookingSettings(tx, tenantId),
+    loadHolidays(tx, tenantId, [localDate]),
+  ])
+  return holidayOn(holidays, localDate, settings.bookingOnHolidays)
+}
+
+/** The tenant's holiday rows for the days named, in one read. */
+async function loadHolidays(
+  tx: TransactionClient,
+  tenantId: string,
+  days: readonly LocalDate[],
+): Promise<ReadonlyArray<{ localDate: string; title: string; isOfficial: boolean }>> {
+  return tx.holiday.findMany({
+    where: { tenantId, localDate: { in: [...days] } },
+    select: { localDate: true, title: true, isOfficial: true },
+  })
+}
+
+/** The holiday on one day, with the toggle's answer for whether it is still booked. */
+function holidayOn(
+  holidays: ReadonlyArray<{ localDate: string; title: string; isOfficial: boolean }>,
+  localDate: LocalDate,
+  bookingOnHolidays: boolean,
+): DayHoliday | null {
+  const row = holidays.find((holiday) => holiday.localDate === localDate)
+  if (row === undefined) return null
+  return { title: row.title, isOfficial: row.isOfficial, bookable: bookingOnHolidays }
 }
 
 export async function loadAppointmentsPage(args: {
@@ -170,72 +250,123 @@ export async function loadAppointmentsPage(args: {
 /**
  * The times each doctor on the day is free to be booked at.
  *
- * The rules are the ones the grid is drawn with, kept in one place so the popup's
- * time step and the grid's own cells cannot disagree about what a slot is:
+ * The arithmetic is the appointments module's own `freeStarts`, which the booking
+ * guard, the public wizard and the customer panel also use, so the popup's time step
+ * cannot offer a time the booking then refuses:
  *
- * 1. The candidate starts are the doctor's own range starts stepped by their own
- *    `slotMinutes` (default 30) — the same walk `generateSlots` in the module
- *    performs, done here over the window the page already read rather than a second
- *    query.
- * 2. A candidate whose slot would overrun the range's end is dropped, which is the
- *    same rule `slotsInRange` states.
- * 3. A candidate that any row already holds (a booking, a block, a `slotBlock`) is
- *    dropped, including a *partial* overlap — the slot is at the step's own start,
- *    so a row starting at the same minute is the row that holds it, and a row
- *    starting earlier is checked by its own duration.
- * 4. A candidate whose minute is inside a previous slot's span is dropped by the
- *    step walk itself, because the walk advances by the step.
- * 5. A row named by `excludeAppointmentId` is not treated as occupied. The edit
- *    dialog is the one caller that passes it — the row the desk is correcting is
- *    the row whose own slot must stay in the list, because the desk is editing
- *    *that* slot and the slot it is holding is the slot it was holding.
+ * 1. The candidate starts are each of the doctor's working ranges stepped by that
+ *    range's own `slotMinutes` — the doctor's own range step, or the clinic's
+ *    configured slot length for a doctor on the default week. The windows already
+ *    carry both, and every clinic shift of the weekday.
+ * 2. A candidate is kept only when the whole booking fits before its range ends.
+ *    The booking's length is `durationMinutes` — the chosen service's — or one step
+ *    when no service is known yet.
+ * 3. A candidate is dropped when **any** row of the doctor's day overlaps the
+ *    booking's `[start, start + duration)` — a booking, a closed hour, or a longer
+ *    session that began earlier. The rows the grid is drawn from are the live ones:
+ *    cancelled and rescheduled rows are not among them.
+ * 4. A row named by `excludeAppointmentId` is not treated as occupied — the row the
+ *    desk is editing is the row whose own time must stay in the list.
+ * 5. On a day that is `closed` — a holiday the clinic does not book — nobody is free.
  *
- * The output is keyed by doctor and sorted ascending, and it is what the popup's
- * time step renders as its options.
+ * The output is keyed by doctor and sorted ascending.
  */
 export function buildFreeSlots(args: {
   readonly windows: readonly DoctorDayWindow[]
   readonly rows: DayGridData['rows']
-  readonly slotMinutesByDoctorId: Readonly<Record<string, number | null>>
+  /** The booking's length in minutes; one step when absent. */
+  readonly durationMinutes?: number | null
+  /** A holiday the clinic keeps closed: every doctor's list is empty. */
+  readonly closed?: boolean
   /** A row to treat as free — the edit dialog's own appointment, when editing. */
   readonly excludeAppointmentId?: string
 }): Readonly<Record<string, readonly string[]>> {
   const map: Record<string, readonly string[]> = {}
 
   for (const window of args.windows) {
-    const step = args.slotMinutesByDoctorId[window.id] ?? DEFAULT_SLOT_MINUTES
-    const doctorRows = args.rows.filter(
-      (row) => row.doctorId === window.id && row.id !== args.excludeAppointmentId,
-    )
-
-    // The occupied ranges of this doctor's day, as [start, end) minutes.
-    const occupied = doctorRows.map((row) => {
-      const start = timeToMinutes(asLocalTime(row.localTime))
-      const end = start + Math.max(row.durationMinutes, step)
-      return { start, end }
-    })
-
-    const free: string[] = []
-    for (const range of window.ranges) {
-      let cursor = range.startMinute
-      while (cursor + step <= range.endMinute) {
-        const candidate = { start: cursor, end: cursor + step }
-        const taken = occupied.some(
-          (busy) => busy.start < candidate.end && busy.end > candidate.start,
-        )
-        if (!taken) {
-          const hours = Math.floor(cursor / 60)
-          const minutes = cursor % 60
-          free.push(`${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`)
-        }
-        cursor += step
-      }
+    if (args.closed === true) {
+      map[window.id] = []
+      continue
     }
 
-    map[window.id] = free
+    // The occupied ranges of this doctor's day, as [start, end) minutes.
+    const busy = args.rows
+      .filter((row) => row.doctorId === window.id && row.id !== args.excludeAppointmentId)
+      .map((row) => {
+        const start = timeToMinutes(asLocalTime(row.localTime))
+        return { start, end: start + row.durationMinutes }
+      })
+
+    map[window.id] = freeStarts({
+      ranges: window.ranges.map((range) => ({
+        start: range.startMinute,
+        end: range.endMinute,
+        step: range.slotMinutes,
+      })),
+      busy,
+      durationMinutes: args.durationMinutes ?? null,
+    }).map((start) => minutesToTime(start))
   }
 
   return map
+}
+
+/**
+ * One doctor's free times on one day, for the popup's time step.
+ *
+ * The day the popup asks about is rarely the day the page loaded — the desk taps
+ * another weekday in the strip — so this is its own read, and it is the booking
+ * guard's read (`loadDoctorDayAvailability`): the clinic's every shift, the doctor's
+ * ranges, the configured slot length, the holiday toggle and every live row.
+ *
+ * The booking's length decides what "free" means, so the read finds it:
+ *
+ * - an appointment being edited keeps its own length unless its service is changing;
+ * - otherwise the chosen service's duration;
+ * - and one step when the popup has no service yet.
+ */
+export async function loadDoctorFreeSlots(args: {
+  readonly tx: TransactionClient
+  readonly ctx: TenantContext
+  readonly doctorId: string
+  readonly localDate: LocalDate
+  /** The appointment being edited: left out of the busy set. */
+  readonly excludeAppointmentId?: string
+  /** The service the popup has chosen, when it has one. */
+  readonly serviceId?: string
+}): Promise<readonly string[]> {
+  const tenantId = args.ctx.tenantId
+  const settings = await readBookingSettings(args.tx, tenantId)
+  const [day, edited, service] = await Promise.all([
+    loadDoctorDayAvailability({
+      tx: args.tx,
+      tenantId,
+      clinicId: args.ctx.clinicId,
+      doctorId: args.doctorId,
+      localDate: args.localDate,
+      settings,
+      excludeAppointmentId: args.excludeAppointmentId,
+    }),
+    args.excludeAppointmentId === undefined
+      ? null
+      : args.tx.appointment.findFirst({
+          where: { id: args.excludeAppointmentId, tenantId },
+          select: { serviceId: true, durationMinutes: true },
+        }),
+    args.serviceId === undefined || args.serviceId === ''
+      ? null
+      : args.tx.service.findFirst({
+          where: { id: args.serviceId, tenantId },
+          select: { id: true, durationMinutes: true },
+        }),
+  ])
+
+  const keepsOwnLength = edited !== null && (service === null || service.id === edited.serviceId)
+  const durationMinutes = keepsOwnLength
+    ? edited.durationMinutes
+    : (service?.durationMinutes ?? null)
+
+  return freeTimesOf(day, durationMinutes)
 }
 
 /* ── The filter maps ───────────────────────────────────────────────────────── */

@@ -56,6 +56,7 @@ import { NotFoundError } from '@/core/types'
 import { can, requirePermission } from '@/modules/roles-permissions'
 
 import type { CustomersMessageKey } from '../catalog'
+import { customerScope, customersInReach, ownPatientsFilter } from './scope'
 
 /** The most a list page reads in one go; a clinic's customer file is not a page. */
 const LIST_LIMIT = 100
@@ -140,17 +141,17 @@ export async function searchCustomers(args: {
 }): Promise<readonly CustomerListRow[]> {
   requireCustomerRead(args.ctx)
 
+  // Either read permission opens the search, and the one held decides its reach: a
+  // person without `view_all_customers` searches their own patients and no further.
+  const reach = customersInReach(args.ctx)
   const tokens = tokenizeQuery(args.query)
   const where =
     tokens.length === 0
-      ? { tenantId: args.ctx.tenantId }
+      ? reach
       : {
-          tenantId: args.ctx.tenantId,
+          ...reach,
           AND: tokens.map((token) => ({
-            OR: [
-              { searchName: { contains: token } },
-              { mobile: { contains: token } },
-            ],
+            OR: [{ searchName: { contains: token } }, { mobile: { contains: token } }],
           })),
         }
 
@@ -184,15 +185,12 @@ export async function ownPatients(args: {
   const tokens = tokenizeQuery(args.query)
   const where =
     tokens.length === 0
-      ? { tenantId: args.ctx.tenantId, primaryDoctorId: args.ctx.userId }
+      ? { tenantId: args.ctx.tenantId, ...ownPatientsFilter(args.ctx.userId) }
       : {
           tenantId: args.ctx.tenantId,
-          primaryDoctorId: args.ctx.userId,
+          ...ownPatientsFilter(args.ctx.userId),
           AND: tokens.map((token) => ({
-            OR: [
-              { searchName: { contains: token } },
-              { mobile: { contains: token } },
-            ],
+            OR: [{ searchName: { contains: token } }, { mobile: { contains: token } }],
           })),
         }
 
@@ -346,25 +344,6 @@ export interface PaymentHistoryRow {
 function requireCustomerRead(ctx: TenantContext): void {
   if (can(ctx, 'view_all_customers')) return
   requirePermission(ctx, 'view_own_customer_records')
-}
-
-/**
- * The `where` one customer query reads through — the tenant, and the doctor's own
- * patients when the caller cannot see the whole file.
- *
- * This is the one place the 404 rule's scope is written, and the reason it is a
- * helper rather than two queries: a doctor and a manager ask the same question and
- * get different `where` clauses, never a different function.
- */
-function customerScope(ctx: TenantContext, customerId: string): {
-  readonly id: string
-  readonly tenantId: string
-  readonly primaryDoctorId?: string
-} {
-  if (can(ctx, 'view_all_customers')) {
-    return { id: customerId, tenantId: ctx.tenantId }
-  }
-  return { id: customerId, tenantId: ctx.tenantId, primaryDoctorId: ctx.userId }
 }
 
 /** The 404 a customer query raises, with no information about who else holds the row. */

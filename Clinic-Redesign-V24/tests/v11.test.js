@@ -1,0 +1,15 @@
+const assert=require('node:assert/strict'),fs=require('fs'),vm=require('vm'),C=require('../assets/js/clinic-engine');
+const src=fs.readFileSync(require.resolve('../assets/js/clinic-expansion.js'),'utf8');
+for(const role of ['admin','doctor','reception']){
+ const ctx={window:{Clinic:C,addEventListener(){}},document:{body:{dataset:{cxRole:role,cxPage:'appointments'}},readyState:'loading',querySelector:()=>null,querySelectorAll:()=>[],addEventListener(){}},location:{search:'',href:'http://localhost/'+role+'/appointments.html'},URL,URLSearchParams,console,setTimeout,clearTimeout};
+ vm.runInNewContext(src.replace("if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();","globalThis.test={consumeQtyControl,consumeQtyStep};"),ctx);
+ const t=ctx.test;for(const [qty,unit] of [[1,'میلی‌لیتر'],[2,'عدد'],[1,'جفت'],[0,'عدد'],[0.5,'میلی‌لیتر']]){let h=t.consumeQtyControl(qty,unit);assert(h.includes('value="'+qty+'"'));assert(h.includes('<span class="dr-qty-unit">'+unit+'</span>'));assert(h.includes('data-inline-quantity="true"'));assert(h.includes('data-qty-step="1"'));assert(h.includes('data-qty-step="-1"'));}
+ assert.equal(t.consumeQtyStep('۱٬۲۰۰',1,1),1201);assert.equal(t.consumeQtyStep('۱٫۵',-1,0.1),1.4);assert.equal(t.consumeQtyStep('۰',-1,1),0);assert(t.consumeQtyControl(2,'عدد',false).includes('readonly'));assert.equal((t.consumeQtyControl(2,'عدد',false).match(/disabled/g)||[]).length,2);
+}
+// Exercise the real shared decorator with an input double to ensure the quantity stays visible,
+// no overlapping generic unit wrapper is constructed, and formatted/raw values round-trip.
+class FakeInput{constructor(){this._value='1';this.type='number';this.name='qty';this.id='';this.placeholder='';this.dataset={inlineQuantity:'true'};this.classList={add(){}};this.events={};this.attributes={'aria-label':'مقدار مصرف واقعی (میلی‌لیتر)',min:'0'};}get value(){return this._value}set value(v){this._value=String(v)}matches(){return true}closest(){return null}getAttribute(k){return this.attributes[k]??null}setAttribute(k,v){this.attributes[k]=v}addEventListener(k,fn){this.events[k]=fn}setCustomValidity(v){this.error=v}querySelectorAll(){return []}setSelectionRange(){}before(){throw Error('quantity input must not be wrapped')}}
+const el=new FakeInput();const document={body:{},addEventListener(){},matches(){return false},querySelectorAll(){return [el]},createElement(){throw Error('generic numeric overlay must not be created')}};
+vm.runInNewContext(fs.readFileSync(require.resolve('../assets/js/clinic-fields-v7.js'),'utf8'),{window:{Clinic:C},document,HTMLInputElement:FakeInput,MutationObserver:class{observe(){}},console});
+assert.equal(el._value,'۱');assert.equal(el.value,'1');el.value=1234.5;assert.equal(el._value,'۱٬۲۳۴٫۵');assert.equal(el.value,'1234.5');el.value=0;assert.equal(el._value,'۰');assert.equal(C.num(el.value),0);
+console.log('PASS V11 shared quantity control and exact units, formatting round-trip, fractional stepping and readonly fields');

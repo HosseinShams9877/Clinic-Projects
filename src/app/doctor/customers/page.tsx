@@ -4,6 +4,8 @@
  * The doctor's own patients — `02-architecture.md` §9's `doctor/customers.html`.
  */
 
+import { Permission } from '@/core/constants'
+import { can } from '@/modules/roles-permissions'
 import type { Metadata } from 'next'
 
 import { prisma, runInTenantScope } from '@/core/db'
@@ -13,7 +15,7 @@ import { loadCustomersList } from '@/app/_customers/page-data'
 import { CustomersTable } from '@/app/_customers/customers-table'
 import { CustomerSearchForm, CUSTOMER_QUERY_PARAM } from '@/app/_customers/customers-search'
 import { Pagination, paginate, pageFromParam } from '@/app/_components/Pagination'
-import { requireStaffPanel } from '@/app/_shell/session'
+import { requirePanelPermission } from '@/app/_shell/session'
 
 export const metadata: Metadata = { title: CUSTOMERS_PAGE.doctor.title }
 
@@ -26,13 +28,23 @@ export default async function DoctorCustomersPage({
 }: {
   readonly searchParams: PageSearchParams
 }) {
-  const session = await requireStaffPanel('doctor')
+  const session = await requirePanelPermission(
+    'doctor',
+    Permission.ViewOwnCustomerRecords,
+    Permission.ViewAllCustomers,
+  )
   const params = await searchParams
   const query = asString(params[CUSTOMER_QUERY_PARAM])
   const page = pageFromParam(params.page)
 
   const data = await runInTenantScope(session.permissions, prisma(), (tx) =>
-    loadCustomersList({ tx, ctx: session.permissions, scope: 'own', query }),
+    // «مشاهده‌ی همه‌ی مشتریان» widens the list from the doctor's own patients to the clinic's.
+    loadCustomersList({
+      tx,
+      ctx: session.permissions,
+      scope: can(session.permissions, Permission.ViewAllCustomers) ? 'all' : 'own',
+      query,
+    }),
   )
 
   const { slice, totalPages } = paginate(data.rows, page)
@@ -56,7 +68,9 @@ export default async function DoctorCustomersPage({
       <CustomersTable
         rows={slice}
         doctorNames={data.doctorNames}
-        emptyMessage={query === '' ? CUSTOMERS_PAGE.empty.noPatients : CUSTOMERS_PAGE.empty.noResults}
+        emptyMessage={
+          query === '' ? CUSTOMERS_PAGE.empty.noPatients : CUSTOMERS_PAGE.empty.noResults
+        }
         panel="doctor"
         profileBasePath="/doctor/customers"
       />

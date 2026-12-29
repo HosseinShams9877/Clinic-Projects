@@ -19,7 +19,7 @@ export type {
   Slot,
   SlotDay,
 } from './types'
-export type { DoctorDayWindow } from './lib/queries'
+export type { DoctorDayRange, DoctorDayWindow } from './lib/queries'
 
 export {
   APPOINTMENT_STATUS_LABELS,
@@ -44,7 +44,25 @@ export type { PublicBookArgs, PublicBookingContext } from './lib/book'
 
 export { readBookingSettings, DEFAULT_BOOKING_SETTINGS } from './lib/settings'
 
-export { blockRanges, generateSlots, workingRange } from './lib/slots'
+export {
+  blockRanges,
+  freeStarts,
+  generateSlots,
+  insideShifts,
+  mergeRanges,
+  rangesOverlap,
+  workingRange,
+} from './lib/slots'
+export type { SteppedRange } from './lib/slots'
+
+export {
+  fitsWorkingRanges,
+  freeTimesOf,
+  isUnheld,
+  loadDoctorDayAvailability,
+  RELEASED_STATUSES,
+} from './lib/availability'
+export type { DoctorDayAvailability } from './lib/availability'
 
 export {
   APPOINTMENT_TRANSITIONS,

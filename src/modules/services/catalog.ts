@@ -38,6 +38,7 @@ export type ServicesMessageKey =
   | 'service.nameTaken'
   | 'service.notBookable'
   | 'service.notFound'
+  | 'service.priceLocked'
 
 /**
  * The sentence for each key.
@@ -63,6 +64,11 @@ export const MESSAGES: Readonly<Record<ServicesMessageKey, string>> = {
   // service exists in another tenant or simply does not, because the distinction is
   // not the caller's to learn.
   'service.notFound': 'این خدمت پیدا نشد.',
+
+  // Toggle 5 is off: a secretary may not set a price or a deposit, on a new service or
+  // an existing one. The fix is the manager's — the switch, or making the change.
+  'service.priceLocked':
+    'ثبت یا تغییر قیمت خدمت توسط منشی غیرفعال است. مدیر باید این اختیار را در تنظیمات فعال کند.',
 }
 
 /* ── §2.3 The four categories, as the catalogue's filter chips name them */
