@@ -10,9 +10,7 @@
  * ## What is exported
  *
  * The panel, which carries the token styling, and the primitives that do not render
- * appearance — `Root`, `Trigger`, `Portal`, `Anchor`, `Arrow` and `Close` are passed
- * through as-is, because a wrapper that re-typed them would be a wrapper a caller
- * had to read two documents to use.
+ * appearance. The portal accepts a container for controls inside a native dialog.
  *
  * ## What is deliberately not
  *
@@ -30,6 +28,7 @@ export {
   PopoverAnchor,
   PopoverArrow,
   PopoverClose,
+  PopoverContainer,
   PopoverContent,
   PopoverPortal,
   PopoverRoot,

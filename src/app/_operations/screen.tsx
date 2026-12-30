@@ -1,4 +1,7 @@
-import { copy } from '@/app/_operations/catalog'
+import { copy, design } from '@/app/_operations/catalog'
+import { Button } from '@/core/components/button'
+import { Field, TextInput } from '@/core/components/form'
+import { cx } from '@/core/lib'
 import Link from 'next/link'
 import { prisma, runInTenantReadScope } from '@/core/db'
 import { type Area, type Staff, type Row, type Data, titles } from './catalog'
@@ -202,36 +205,56 @@ export async function Screen({ panel, params, searchParams }: ScreenProps & { pa
     <div className="flex min-w-0 flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold text-ink">{titles[area]}</h1>
-        <nav className="flex flex-wrap gap-3">
-          {result.clinics.map((c) => (
-            <Link
-              className={c.id === result.scope ? 'font-bold text-brand' : 'text-ink-2'}
-              key={c.id}
-              href={'?branch=' + encodeURIComponent(c.id)}
-            >
-              {c.name}
-            </Link>
-          ))}
-        </nav>
+        {result.clinics.length > 1 && (
+          <nav
+            aria-label={design.branch}
+            className="flex flex-wrap gap-1 rounded-lg border border-line bg-surface-2 p-1"
+          >
+            {result.clinics.map((c) => (
+              <Link
+                aria-current={c.id === result.scope ? 'page' : undefined}
+                className={cx(
+                  'rounded-md px-3 py-1.5 text-sm font-semibold',
+                  c.id === result.scope
+                    ? 'bg-surface text-brand-700 shadow-sm'
+                    : 'text-ink-2 hover:bg-surface/80',
+                )}
+                key={c.id}
+                href={
+                  '?' +
+                  new URLSearchParams({
+                    branch: c.id,
+                    ...(['costs', 'expenses'].includes(area) ? { month: result.month } : {}),
+                  })
+                }
+              >
+                {c.name}
+              </Link>
+            ))}
+          </nav>
+        )}
       </div>
       {['costs', 'expenses'].includes(area) && (
-        <form className="flex flex-wrap items-center gap-3">
+        <form className="flex flex-wrap items-end gap-3 rounded-xl border border-line-2 bg-surface p-4 shadow-sm">
           <input type="hidden" name="branch" value={result.scope} />
-          <label>
-            {t.month}{' '}
-            <input
+          <Field label={t.month} className="min-w-40">
+            <TextInput
               name="month"
-              className="rounded-lg border border-line bg-surface p-2"
+              key={result.month}
               defaultValue={result.month}
+              placeholder={copy.monthHint}
+              dir="ltr"
             />
-          </label>
-          <button className="rounded-lg bg-brand-btn px-4 py-2 text-white">{t.report}</button>
-          <p>{t.help}</p>
+          </Field>
+          <Button type="submit" variant="neutral" leadingIcon="filter">
+            {t.report}
+          </Button>
+          <p className="w-full text-xs text-ink-3">{t.help}</p>
         </form>
       )}
       <Workspace
         supplierLink={supplierLink}
-        key={result.scope}
+        key={area + ':' + result.scope}
         {...result}
         area={area}
         submit={submit.bind(null, panel, area, result.scope, result.version)}

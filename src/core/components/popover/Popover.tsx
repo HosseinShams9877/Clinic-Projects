@@ -32,7 +32,7 @@
 
 import * as Popover from '@radix-ui/react-popover'
 import type { ComponentPropsWithoutRef, ElementRef } from 'react'
-import { forwardRef } from 'react'
+import { createContext, forwardRef, useContext } from 'react'
 
 import { cx } from '@/core/lib'
 
@@ -64,7 +64,13 @@ export const PopoverContent = forwardRef<
 
 export const PopoverRoot = Popover.Root
 export const PopoverTrigger = Popover.Trigger
-export const PopoverPortal = Popover.Portal
+// Controls within a native dialog must escape clipping without leaving its top layer.
+export const PopoverContainer = createContext<HTMLElement | null>(null)
+
+export function PopoverPortal(props: ComponentPropsWithoutRef<typeof Popover.Portal>) {
+  const container = useContext(PopoverContainer)
+  return <Popover.Portal {...props} container={props.container ?? container ?? undefined} />
+}
 export const PopoverAnchor = Popover.Anchor
 export const PopoverArrow = Popover.Arrow
 export const PopoverClose = Popover.Close

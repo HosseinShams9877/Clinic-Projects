@@ -1,3 +1,4 @@
+import { SubmitButton } from '@/core/components/form'
 import { cache } from 'react'
 import { notFound } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
@@ -90,36 +91,51 @@ export async function OperationPermissions({ session }: { session: PanelSession 
     rows: await tx.operationRecord.findMany({ where: { ...policy, tenantId } }),
   }))
   return (
-    <details className="my-3 rounded-xl border border-line bg-surface p-3">
-      <summary className="cursor-pointer font-bold">{rights.title}</summary>
-      <p className="my-3 text-sm">{rights.hint}</p>
+    <details className="my-3 rounded-xl border border-line-2 bg-surface p-4 shadow-sm">
+      <summary className="cursor-pointer rounded-sm font-bold text-ink">{rights.title}</summary>
+      <p className="my-3 text-sm text-ink-2">{rights.hint}</p>
       {staff.map((m) => {
         const row = rows.find((r) => r.ref === m.userId)
         const denied = restrictionsFor(m.role, row?.payload)
         return (
           <form
             key={m.userId + '-' + row?.revision}
-            className="flex flex-wrap items-center gap-4 border-t border-line py-3"
+            className="mt-3 grid gap-3 rounded-lg border border-line-2 bg-surface-2 p-4"
             action={saveRestriction.bind(null, m.userId, row?.revision || 0)}
           >
             <strong>
               {m.user.firstName} {m.user.lastName}
             </strong>
-            {controlled(m.role).map((k) => {
-              const gate = operationGate(m.role === 'DOCTOR' ? 'doctor' : 'reception', k)
-              return (
-                <label key={k}>
-                  <input type="checkbox" name={k} defaultChecked={!denied.includes(k)} />{' '}
-                  {titles[k]}
-                  {gate && (
-                    <small className="block text-ink-3">
-                      {rights.prerequisite} {PERMISSION_LABELS[gate]}
-                    </small>
-                  )}
-                </label>
-              )
-            })}
-            <button className="rounded-lg bg-brand-btn px-3 py-2 text-white">{rights.save}</button>
+            <fieldset className="grid gap-2 sm:grid-cols-2 panel:grid-cols-3">
+              <legend className="sr-only">{rights.title}</legend>
+              {controlled(m.role).map((k) => {
+                const gate = operationGate(m.role === 'DOCTOR' ? 'doctor' : 'reception', k)
+                return (
+                  <label
+                    key={k}
+                    className="flex items-start gap-2 rounded-md border border-line bg-surface px-3 py-2 text-sm"
+                  >
+                    <input
+                      type="checkbox"
+                      className="mt-0.5 size-4 shrink-0 accent-brand"
+                      name={k}
+                      defaultChecked={!denied.includes(k)}
+                    />
+                    <span>
+                      {titles[k]}
+                      {gate && (
+                        <small className="block text-ink-3">
+                          {rights.prerequisite} {PERMISSION_LABELS[gate]}
+                        </small>
+                      )}
+                    </span>
+                  </label>
+                )
+              })}
+            </fieldset>
+            <div className="flex justify-end">
+              <SubmitButton>{rights.save}</SubmitButton>
+            </div>
           </form>
         )
       })}

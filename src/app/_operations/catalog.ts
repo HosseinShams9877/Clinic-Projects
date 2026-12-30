@@ -6,6 +6,14 @@ export const rights = {
   save: 'ذخیره دسترسی',
 }
 export const design = {
+  resetFilters: 'پاک کردن فیلترها',
+  clearSelection: 'بدون انتخاب',
+  noResults: 'موردی با این فیلترها پیدا نشد.',
+  previousPage: 'صفحه قبل',
+  nextPage: 'صفحه بعد',
+  pageOf: 'از',
+  branch: 'شعبه',
+  resultCount: 'تعداد نتایج',
   home: 'خانه',
   hero: 'بنر',
   layout: 'چیدمان صفحه اصلی',

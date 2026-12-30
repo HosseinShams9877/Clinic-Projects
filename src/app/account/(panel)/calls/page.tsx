@@ -1,4 +1,7 @@
 import { copy } from '@/app/_operations/catalog'
+import { InvitationDate } from '@/app/_operations/invitation-date'
+import { Field, FormError, SubmitButton, TextInput } from '@/core/components/form'
+import { Icon } from '@/core/components/icons'
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { requireCustomerPanel } from '@/app/_shell/session'
@@ -123,43 +126,51 @@ export default async function Page({
     })
   return (
     <section className="grid gap-4">
-      <h1 className="text-2xl font-bold">{copy.invitations}</h1>
-      {error && <p role="alert">{error}</p>}
-      {!invites.length && <p>{copy.noInvites}</p>}
+      <h1 className="text-2xl font-bold text-ink">{copy.invitations}</h1>
+      {error && (
+        <FormError error={error} className="rounded-lg border border-danger/20 bg-danger-bg p-4" />
+      )}
+      {!invites.length && (
+        <p className="rounded-xl border border-line-2 bg-surface p-8 text-center text-sm text-ink-3 shadow-sm">
+          {copy.noInvites}
+        </p>
+      )}
       {invites.map(({ ref, d, event }) => (
         <form
           key={ref}
           action={book.bind(null, ref)}
-          className="grid gap-4 rounded-xl border border-line bg-surface p-6"
+          className="overflow-hidden rounded-xl border border-line-2 bg-surface shadow-sm"
         >
-          <h2 className="font-bold">
-            {event.title} • {event.area}
-          </h2>
-          <p>
-            {d.remaining}
-            {copy.remainingLabel}
-            {event.day}
-            {copy.until}
-            {event.until} • {event.start}
-            {copy.until}
-            {event.end}
-          </p>
-          <label>
-            {copy.dayLabel}
-            <input className="rounded border p-2" required name="day" defaultValue={event.day} />
-          </label>
-          <label>
-            {copy.hourLabel}
-            <input
-              required
-              className="rounded border p-2"
-              type="time"
-              name="time"
-              min={event.start}
-              max={event.end}
-            />
-          </label>
-          <button className="rounded-lg bg-brand-btn p-3 text-white">{copy.book}</button>
+          <header className="flex items-center gap-2 border-b border-line bg-brand-50 px-5 py-4 text-ink">
+            <Icon name="appointment" size="card" />
+            <h2 className="font-bold">
+              {event.title}
+              {event.area && ' • ' + event.area}
+            </h2>
+          </header>
+          <div className="grid gap-4 p-5">
+            <p className="text-sm text-ink-2">
+              {d.remaining}
+              {copy.remainingLabel}
+              {' • '}
+              {event.day}
+              {copy.until}
+              {event.until}
+              {' • '}
+              {event.start}
+              {copy.until}
+              {event.end}
+            </p>
+            <div className="grid gap-4 panel:grid-cols-2">
+              <InvitationDate initial={event.day!} />
+              <Field label={copy.hourLabel} required>
+                <TextInput type="time" name="time" required min={event.start} max={event.end} />
+              </Field>
+            </div>
+          </div>
+          <footer className="flex justify-end border-t border-line bg-surface-2 px-5 py-4">
+            <SubmitButton>{copy.book}</SubmitButton>
+          </footer>
         </form>
       ))}
     </section>

@@ -1,14 +1,19 @@
 'use client'
 import { copy, design, laser } from '@/app/_operations/catalog'
-import { Field } from '@/core/components/form'
+import { Field, TextInput } from '@/core/components/form'
 import { Block } from './block'
-import { JalaliDatePicker } from '@/core/components/date-picker'
-import { useState, useTransition, useRef } from 'react'
+import { Button } from '@/core/components/button'
+import { Combobox } from '@/core/components/combobox'
+import { Icon } from '@/core/components/icons'
+import { cx } from '@/core/lib'
+import { OperationDialog } from './operation-dialog'
+import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { toLatinDigits, fromUtcInstant, formatNumber } from '@/core/localization'
 import {
   forms,
-  fields,
+  ledgerText,
+  titles,
   kinds,
   labels,
   type Options,
@@ -17,22 +22,6 @@ import {
   type Area,
 } from './catalog'
 type Entry = Row & { actions: string[] }
-function DayInput({
-  name,
-  initial,
-  required,
-}: {
-  name: string
-  initial?: string
-  required: boolean
-}) {
-  const [day, setDay] = useState(initial || '')
-  return (
-    <Field label={labels[name]!} required={required}>
-      <JalaliDatePicker name={name} value={day} onChange={setDay} />
-    </Field>
-  )
-}
 const names: Data = {
   ...labels,
   ...kinds,
@@ -71,11 +60,7 @@ const tabs: Record<Area, string[]> = {
   calls: ['call', 'recipient', 'enrollment'],
   cms: ['content', 'live', 'policy', 'layout', 'history'],
 }
-const button =
-  'rounded-lg border border-line bg-surface px-3 py-2 text-sm text-brand-700 hover:bg-brand-50 disabled:opacity-50'
-const primary =
-  'rounded-lg bg-brand-btn px-4 py-2 text-sm font-bold text-ink-inverse hover:bg-brand disabled:opacity-50'
-const input = 'w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink'
+const PAGE_SIZE = 20
 const num = (n: string) => (/^\d+(\.\d+)?$/.test(n) && n.length < 13 ? formatNumber(Number(n)) : n)
 export function Workspace({
   supplierLink,
@@ -103,19 +88,25 @@ export function Workspace({
   const [q, search] = useState('')
   const [filter, setFilter] = useState('')
   const [source, setSource] = useState('')
+  const [pageIndex, setPageIndex] = useState(0)
   const [edit, setEdit] = useState<{ kind: string; action: string; row?: Entry }>()
   const [notice, setNotice] = useState('')
   const [pending, run] = useTransition()
-  const modal = useRef<HTMLDialogElement>(null)
   const router = useRouter()
-  const [lines, setLines] = useState(1)
-  const open = (kind: string, action: string, row?: Entry) => {
-    setLines(1)
+  function clearFilters() {
+    search('')
+    setFilter('')
+    setSource('')
+    setPageIndex(0)
+  }
+  function open(kind: string, action: string, row?: Entry) {
     setNotice('')
     setEdit({ kind, action, row })
-    modal.current?.showModal()
   }
-  const fieldKind = edit && (['new', 'edit'].includes(edit.action) ? edit.kind : edit.action)
+  function close() {
+    setEdit(undefined)
+    setNotice('')
+  }
   const title =
     edit &&
     (edit.action === 'new' ? forms[edit.kind]![0] : names[edit.action] + ' • ' + names[edit.kind])
@@ -132,7 +123,7 @@ export function Workspace({
           setTab(
             edit.kind === 'apply' ? 'consume' : edit.kind === 'history' ? 'content' : edit.kind,
           )
-          modal.current?.close()
+          clearFilters()
           setEdit(undefined)
           router.refresh()
         }
@@ -182,8 +173,19 @@ export function Workspace({
         Object.entries(r.data)
           .map(([k, v]) => format(k, v))
           .join(' '),
-      ).includes(toLatinDigits(q.trim())),
+      )
+        .toLowerCase()
+        .includes(toLatinDigits(q.trim()).toLowerCase()),
   )
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
+  const page = Math.min(pageIndex, pageCount - 1)
+  const visibleRows = filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)
+  const activeFilters = Boolean(q.trim() || filter || source)
+  const statuses = [
+    ...new Set(all.flatMap((row) => [row.data.status, row.data.statusRecord]).filter((value): value is string => Boolean(value))),
+  ]
+  const withActions =
+    all.some((row) => row.actions.length > 0) || ['call', 'incident'].includes(tab)
   const keys = [...new Set(filtered.flatMap((r) => Object.keys(r.data)))]
     .filter((k) => names[k] && filtered.some((r) => r.data[k]))
     .sort((a, b) => rank(a) - rank(b))
@@ -237,279 +239,345 @@ export function Workspace({
   }
   return (
     <>
-      <div className="grid grid-cols-2 gap-3 panel:grid-cols-4">
-        {Object.entries(stats).map(([key, v]) => (
-          <div key={key} className="rounded-xl border border-line bg-surface p-4">
-            <div className="text-sm text-ink-2">{key}</div>
-            <strong className="mt-2 block break-words text-xl text-brand-700">{num(v)}</strong>
-          </div>
-        ))}
-      </div>
-      <div className="flex flex-wrap gap-2">
-        {create.map((k, i) => (
-          <button key={k} className={i ? button : primary} onClick={() => open(k, 'new')}>
-            {forms[k]![0]}
-          </button>
-        ))}
-      </div>
-      {!edit && notice && <p role="status">{notice}</p>}
-      {area === 'inventory' && !doctor && supplierLink && (
-        <a
-          className="text-brand"
-          href={'./suppliers?branch=' + encodeURIComponent(scope)}
-        >
-          {copy.supplierShortcut}
-        </a>
+      {Object.keys(stats).length > 0 && (
+        <div className="grid grid-cols-2 gap-3 panel:grid-cols-[repeat(auto-fit,minmax(12rem,1fr))]">
+          {Object.entries(stats).map(([label, value]) => (
+            <div
+              key={label}
+              className="flex items-start gap-3 rounded-xl border border-line-2 bg-surface p-4 shadow-sm"
+            >
+              <span className="grid size-9 shrink-0 place-items-center rounded-md bg-brand-50 text-brand-700">
+                <Icon name="reports" size="card" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-ink-3">{label}</div>
+                <strong className="mt-1 block break-words text-xl tabular-nums text-ink">
+                  {num(value)}
+                </strong>
+              </div>
+            </div>
+          ))}
+        </div>
       )}
-      <section className="min-w-0 rounded-xl border border-line bg-surface p-4">
-        <div className="flex flex-wrap gap-2">
+      {(create.length > 0 || supplierLink) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {create.map((kind, index) => (
+            <Button
+              key={kind}
+              type="button"
+              leadingIcon="add"
+              variant={index === 0 ? 'primary' : 'neutral'}
+              onClick={() => open(kind, 'new')}
+            >
+              {forms[kind]![0]}
+            </Button>
+          ))}
+          {supplierLink && !doctor && (
+            <a
+              className="rounded-sm px-3 py-2 text-sm font-semibold text-brand-700 hover:bg-brand-50"
+              href={'./suppliers?branch=' + encodeURIComponent(scope)}
+            >
+              {copy.supplierShortcut}
+            </a>
+          )}
+        </div>
+      )}
+      {!edit && notice && (
+        <p
+          role="status"
+          className="flex items-center gap-2 rounded-lg border border-ok/20 bg-ok-bg px-4 py-3 text-sm text-ok"
+        >
+          <Icon name="success" size="compact" />
+          {notice}
+        </p>
+      )}
+      <section className="flex min-w-0 flex-col gap-4" aria-label={titles[area]}>
+        <div className="flex gap-3 overflow-x-auto border-b border-line-2">
           {tabs[area]
-            .filter((k) => !doctor || !['receipt', 'move', 'costReport'].includes(k))
-            .map((k) => (
+            .filter((kind) => !doctor || !['receipt', 'move', 'costReport'].includes(kind))
+            .map((kind) => (
               <button
-                key={k}
-                aria-pressed={tab === k}
-                className={tab === k ? primary : button}
+                type="button"
+                key={kind}
+                aria-pressed={tab === kind}
+                className={cx(
+                  'inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-2 py-3 text-sm font-semibold',
+                  tab === kind
+                    ? 'border-brand text-brand-700'
+                    : 'border-transparent text-ink-2 hover:text-brand-700',
+                )}
                 onClick={() => {
-                  setFilter('')
-                  setSource('')
-                  search('')
-                  setTab(k)
+                  clearFilters()
+                  setTab(kind)
                 }}
               >
-                {names[k]} · {num(String(rows.filter((r) => r.kind === k).length))}
+                {names[kind]}
+                <span
+                  className={cx(
+                    'rounded-pill px-2 py-0.5 text-xs tabular-nums',
+                    tab === kind ? 'bg-brand-50' : 'bg-surface-2',
+                  )}
+                >
+                  {num(String(rows.filter((row) => row.kind === kind).length))}
+                </span>
               </button>
             ))}
         </div>
-        <div className="my-4 flex flex-wrap items-center gap-2">
-          <input
-            className={input + ' max-w-xs'}
-            placeholder={copy.search}
-            value={q}
-            onChange={(e) => search(e.target.value)}
-          />
-          <select
-            aria-label={copy.status}
-            className={input + ' max-w-44'}
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          >
-            <option value="">{copy.allStatuses}</option>
-            {[
-              ...new Set(all.flatMap((r) => [r.data.status, r.data.statusRecord]).filter(Boolean)),
-            ].map((v) => (
-              <option key={v} value={v}>
-                {format('status', v!)}
-              </option>
-            ))}
-          </select>
-          <button onClick={csv} disabled={!filtered.length} className={button}>
-            {copy.exportCsv}
-          </button>
+        <div className="flex flex-col gap-3 rounded-xl border border-line-2 bg-surface p-4 shadow-sm panel:flex-row panel:flex-wrap panel:items-end">
+          <Field label={copy.search} className="min-w-0 panel:w-64">
+            <div className="relative">
+              <span className="pointer-events-none absolute inset-y-0 start-3 flex items-center text-ink-3">
+                <Icon name="search" size="compact" />
+              </span>
+              <TextInput
+                type="search"
+                value={q}
+                className="ps-9"
+                onChange={(event) => {
+                  search(event.target.value)
+                  setPageIndex(0)
+                }}
+              />
+            </div>
+          </Field>
+          {statuses.length > 0 && (
+            <Field label={copy.status} className="min-w-0 panel:w-52">
+              <Combobox
+                value={filter}
+                onChange={(value) => {
+                  setFilter(value)
+                  setPageIndex(0)
+                }}
+                options={[
+                  { value: '', label: copy.allStatuses },
+                  ...statuses.map((value) => ({ value, label: format('status', value!) })),
+                ]}
+                placeholder={copy.allStatuses}
+                emptyMessage={copy.noOptions}
+              />
+            </Field>
+          )}
+          {source && (
+            <span className="self-start rounded-pill bg-brand-50 px-3 py-2 text-sm text-brand-700">
+              {format('source', source)}
+            </span>
+          )}
+          <div className="flex flex-wrap gap-2 panel:ms-auto">
+            {activeFilters && (
+              <Button type="button" variant="ghost" leadingIcon="close" onClick={clearFilters}>
+                {design.resetFilters}
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="neutral"
+              leadingIcon="download"
+              onClick={csv}
+              disabled={!filtered.length}
+            >
+              {copy.exportCsv}
+            </Button>
+          </div>
         </div>
         {!filtered.length ? (
-          <p className="py-10 text-center text-ink-2">{copy.emptyList}</p>
+          <div className="flex flex-col items-center gap-2 rounded-xl border border-line-2 bg-surface px-4 py-10 text-center text-sm text-ink-3 shadow-sm">
+            <span className="grid size-10 place-items-center rounded-pill bg-brand-50 text-brand-700">
+              <Icon name={activeFilters ? 'search' : 'reports'} size="card" />
+            </span>
+            <p role="status">{activeFilters ? design.noResults : copy.emptyList}</p>
+          </div>
         ) : (
-          <div className="max-h-[60vh] overflow-auto">
-            <table className="w-full text-right text-sm">
-              <thead className="sticky top-0 z-10 bg-brand-50">
-                <tr>
-                  <th className="p-3">{copy.actions}</th>
-                  {keys.map((k) => (
-                    <th className="whitespace-nowrap p-3" key={k}>
-                      {names[k]}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((r) => (
-                  <tr key={r.ref} className="border-b border-line hover:bg-brand-50">
-                    <td className="sticky right-0 bg-surface p-2">
-                      <div className="flex min-w-24 flex-wrap gap-1">
-                        {r.actions.map((a) => (
-                          <button
-                            key={a}
-                            className={button + ' whitespace-nowrap'}
-                            onClick={() => open(tab, a, r)}
-                          >
-                            {names[a]}
-                          </button>
-                        ))}
-                        {['call', 'incident'].includes(tab) && (
-                          <button
-                            className={button}
-                            onClick={() => {
-                              setFilter('')
-                              search('')
-                              setSource(r.ref)
-                              setTab('recipient')
-                            }}
-                          >
-                            {copy.recipients}
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                    {keys.map((k) => (
-                      <td className="max-w-xs px-3 py-3" key={k}>
-                        <span className="block w-max max-w-xs break-words">
-                          {format(k, r.data[k]!) || '—'}
-                        </span>
-                      </td>
+          <div className="min-w-0 overflow-hidden rounded-xl border border-line-2 bg-surface shadow-sm">
+            <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={names[tab]}>
+              <table className="w-full border-collapse text-sm">
+                <caption className="sr-only">{names[tab]}</caption>
+                <thead className="border-b border-line-2 bg-surface-2 text-ink-3">
+                  <tr>
+                    {keys.map((key) => (
+                      <th
+                        scope="col"
+                        className="whitespace-nowrap px-4 py-3 text-start font-semibold"
+                        key={key}
+                      >
+                        {names[key]}
+                      </th>
                     ))}
+                    {withActions && (
+                      <th
+                        scope="col"
+                        className="whitespace-nowrap px-4 py-3 text-end font-semibold"
+                      >
+                        {copy.actions}
+                      </th>
+                    )}
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {visibleRows.map((row) => (
+                    <tr key={row.ref} className="transition-colors hover:bg-surface-2/80">
+                      {keys.map((key, index) => {
+                        const value = format(key, row.data[key]!)
+                        return (
+                          <td
+                            key={key}
+                            className={cx(
+                              'px-4 py-3 align-middle',
+                              index === 0 ? 'font-semibold text-ink' : 'text-ink-2',
+                            )}
+                          >
+                            {value && ['status', 'statusRecord'].includes(key) ? (
+                              <span
+                                className={cx(
+                                  'inline-flex items-center gap-1.5 whitespace-nowrap rounded-pill px-2.5 py-1 text-xs font-semibold',
+                                  statusTone(row.data[key]!),
+                                )}
+                              >
+                                <span
+                                  aria-hidden="true"
+                                  className="size-1.5 rounded-full bg-current"
+                                />
+                                {value}
+                              </span>
+                            ) : (
+                              <span
+                                className="block max-w-64 min-w-max whitespace-nowrap data-[wrap=true]:min-w-44 data-[wrap=true]:whitespace-normal data-[wrap=true]:break-words"
+                                data-wrap={value.length > 36}
+                              >
+                                {value || '—'}
+                              </span>
+                            )}
+                          </td>
+                        )
+                      })}
+                      {withActions && (
+                        <td className="px-4 py-2.5 align-middle">
+                          <div className="flex min-w-max flex-wrap justify-end gap-1">
+                            {row.actions.map((action) => (
+                              <Button
+                                key={action}
+                                type="button"
+                                size="small"
+                                variant={
+                                  ['cancel', 'void', 'reversal'].includes(action)
+                                    ? 'danger'
+                                    : 'ghost'
+                                }
+                                onClick={() => open(tab, action, row)}
+                              >
+                                {names[action] || forms[action]?.[0]}
+                              </Button>
+                            ))}
+                            {['call', 'incident'].includes(tab) && (
+                              <Button
+                                type="button"
+                                size="small"
+                                variant="ghost"
+                                leadingIcon="customers"
+                                onClick={() => {
+                                  clearFilters()
+                                  setSource(row.ref)
+                                  setTab('recipient')
+                                }}
+                              >
+                                {copy.recipients}
+                              </Button>
+                            )}
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-line-2 bg-surface-2 px-4 py-2.5 text-sm text-ink-3">
+              <span role="status">
+                {design.resultCount} {num(String(filtered.length))}
+              </span>
+              {pageCount > 1 && (
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    icon="chevronStart"
+                    aria-label={design.previousPage}
+                    disabled={page === 0}
+                    onClick={() => setPageIndex(page - 1)}
+                  />
+                  <span>
+                    {num(String(page + 1))} {design.pageOf} {num(String(pageCount))}
+                  </span>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    icon="chevronEnd"
+                    aria-label={design.nextPage}
+                    disabled={page >= pageCount - 1}
+                    onClick={() => setPageIndex(page + 1)}
+                  />
+                </div>
+              )}
+            </footer>
           </div>
         )}
       </section>
-      <dialog
-        ref={modal}
-        className="m-auto max-h-[90dvh] w-[min(94vw,740px)] rounded-2xl bg-surface p-6 text-ink shadow-xl backdrop:bg-black/40"
-        onCancel={(e) => {
-          if (pending) e.preventDefault()
-          else setEdit(undefined)
-        }}
-      >
-        {edit && (
-          <form
-            key={edit.action + edit.kind + edit.row?.ref}
-            onSubmit={(e) => {
-              e.preventDefault()
-              save(new FormData(e.currentTarget))
-            }}
-          >
-            <h2 className="mb-4 text-xl font-bold">{title}</h2>
-            {edit.kind === 'apply' && <p>{copy.applyHint}</p>}
-            {edit.kind === 'call' && <p>{laser.hint}</p>}
-            {edit.kind === 'layout' && <p>{design.helper}</p>}
-            {['call', 'incident'].includes(edit.kind) && (
-              <p className="mb-3 text-sm">
-                {copy.smsHint}
-                {copy.variables}
-                {copy.suffix}
-              </p>
-            )}
-            {edit.row && ['content', 'history'].includes(edit.kind) && <Block d={edit.row.data} />}
-            {edit.row && !['content', 'history'].includes(edit.kind) && (
-              <p className="mb-3 text-ink-2">
+      {edit && (
+        <OperationDialog
+          edit={edit}
+          title={title ?? copy.actions}
+          options={options}
+          today={today}
+          pending={pending}
+          notice={notice}
+          onClose={close}
+          onSave={save}
+        >
+          {edit.kind === 'apply' && <p className="text-sm text-ink-2">{copy.applyHint}</p>}
+          {edit.kind === 'call' && <p className="text-sm text-ink-2">{laser.hint}</p>}
+          {edit.kind === 'layout' && <p className="text-sm text-ink-2">{design.helper}</p>}
+          {['call', 'incident'].includes(edit.kind) && (
+            <p className="rounded-lg bg-brand-50 p-3 text-sm text-ink-2">
+              {copy.smsHint}
+              {copy.variables}
+              {copy.suffix}
+            </p>
+          )}
+          {edit.row &&
+            (['content', 'history'].includes(edit.kind) ? (
+              <Block d={edit.row.data} />
+            ) : (
+              <p className="text-sm text-ink-2">
                 {edit.row.data.title || edit.row.data.name || edit.row.data.invoice}{' '}
                 {edit.row.data.recipient} {edit.row.data.day} {edit.row.data.body}
               </p>
-            )}
-            {fieldKind && forms[fieldKind] ? (
-              <div className="grid gap-4 panel:grid-cols-2">
-                {Array.from({ length: lines }, (_, i) =>
-                  fields(fieldKind)
-                    .slice(i ? 4 : 0)
-                    .map((f) => {
-                      const choices = f.source
-                        ? options[f.source] || []
-                        : f.options?.map((v) => ({ id: v, label: v }))
-                      const value =
-                        edit.action === 'edit'
-                          ? edit.row?.data[f.name]
-                          : f.type === 'day' && !['expiry', 'until'].includes(f.name) && f.required
-                            ? today
-                            : ''
-                      const attrs = {
-                        name: f.name,
-                        required: f.required,
-                        className: input,
-                        defaultValue: value,
-                      }
-                      if (f.type === 'day')
-                        return (
-                          <DayInput
-                            key={f.name}
-                            name={f.name}
-                            initial={value}
-                            required={f.required}
-                          />
-                        )
-                      return (
-                        <label key={f.name} className="flex flex-col gap-1 text-sm">
-                          {labels[f.name]}
-                          {f.required ? ' *' : ''}
-                          {choices ? (
-                            <select {...attrs}>
-                              <option value="">
-                                {choices.length ? copy.select : copy.noOptions}
-                              </option>
-                              {choices.map((o) => (
-                                <option key={o.id} value={o.id}>
-                                  {o.label}
-                                </option>
-                              ))}
-                            </select>
-                          ) : f.type === 'textarea' ? (
-                            <textarea {...attrs} rows={5} />
-                          ) : (
-                            <input
-                              {...attrs}
-                              type={f.type === 'day' ? 'text' : f.type}
-                              step={f.type === 'number' ? '0.001' : undefined}
-                              placeholder={
-                                f.type === 'day'
-                                  ? copy.dayHint
-                                  : f.name === 'month'
-                                    ? copy.monthHint
-                                    : undefined
-                              }
-                            />
-                          )}
-                        </label>
-                      )
-                    }),
-                )}
-              </div>
-            ) : (
-              <p>{copy.confirm}</p>
-            )}
-            {edit.kind === 'receipt' && edit.action === 'new' && (
-              <div className="my-3 flex gap-2">
-                <button
-                  type="button"
-                  className={button}
-                  disabled={lines >= 20}
-                  onClick={() => setLines(lines + 1)}
-                >
-                  {design.lines}
-                </button>
-                {lines > 1 && (
-                  <button className={button} type="button" onClick={() => setLines(lines - 1)}>
-                    {design.remove}
-                  </button>
-                )}
-              </div>
-            )}
-            {notice && (
-              <p className="my-3 text-sm" role="alert">
-                {notice}
-              </p>
-            )}
-            <div className="mt-6 flex gap-3">
-              <button disabled={pending} className={primary}>
-                {pending ? copy.busy : edit.action === 'send' ? copy.confirmSend : copy.submit}
-              </button>
-              <button
-                type="button"
-                disabled={pending}
-                className={button}
-                onClick={() => {
-                  modal.current?.close()
-                  setEdit(undefined)
-                  setNotice('')
-                }}
-              >
-                {copy.decline}
-              </button>
-            </div>
-          </form>
-        )}
-      </dialog>
+            ))}
+        </OperationDialog>
+      )}
     </>
   )
+}
+
+function statusTone(value: string) {
+  if (
+    [
+      copy.approved,
+      copy.active,
+      copy.delivered,
+      copy.available,
+      ledgerText.done,
+      'DELIVERED',
+    ].includes(value)
+  )
+    return 'bg-ok-bg text-ok'
+  if ([copy.failure, copy.expired, ledgerText.cancelled, 'FAILED'].includes(value))
+    return 'bg-danger-bg text-danger'
+  if (
+    [copy.low, copy.near, copy.queued, ledgerText.due, ledgerText.partial, 'UNKNOWN'].includes(
+      value,
+    )
+  )
+    return 'bg-warn-bg text-warn'
+  return 'bg-neutral-bg text-ink-2'
 }
