@@ -1,3 +1,5 @@
+import { readDebtSettings } from '@/modules/debts'
+import { CustomerDocuments } from '@/app/_payments/customer-documents'
 /**
  * The desk's read-only customer record — `/reception/customers/[id]`.
  */
@@ -6,7 +8,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
-import { prisma, runInTenantScope } from '@/core/db'
+import { prisma, runInTenantReadScope } from '@/core/db'
 import { realClock } from '@/core/lib/clock'
 import {
   asLocalDate,
@@ -17,9 +19,6 @@ import {
   jalaliParts,
   monthName,
   toPersianDigits,
-  addLocalMonths,
-  toUtcInstant,
-  fromClockParts,
   type LocalDate,
 } from '@/core/localization'
 import { AcquisitionSource, CycleStatus, PaymentKind, PaymentMethod, isMember, AppointmentStatus } from '@/core/constants'
@@ -53,7 +52,7 @@ import { ProgressBar } from '@/app/_components/ProgressBar'
 import { isAppError, NotFoundError } from '@/core/types'
 
 import { PaymentsTab, type InstallmentRow, type PaymentRow, type OpenDebtRow } from '@/app/_customers/payments-tab'
-import { effectiveAmount, effectiveDueInstant, legacyTotalInNote } from '@/app/_payments/installment-overrides'
+import { projectProfileSchedule } from '@/app/_payments/profile-schedule'
 import { InternalNotesTab } from '@/app/_customers/internal-notes-tab'
 
 export const metadata: Metadata = { title: CUSTOMERS_PAGE.reception.title }
@@ -75,7 +74,7 @@ export default async function ReceptionCustomerDetailPage({
   const apptsPage = pageFromParam(query[APPTS_PAGE_PARAM])
   const injectionView = injectionViewFromParam(query.injectionView)
 
-  const dbAppts = await runInTenantScope(session.permissions, prisma(), async (tx) => {
+  const dbAppts = await runInTenantReadScope(session.permissions, prisma(), async (tx) => {
     return tx.appointment.findMany({
       where: { customerId: id, isSlotBlock: false },
       include: { service: true, doctor: true },
@@ -83,7 +82,7 @@ export default async function ReceptionCustomerDetailPage({
     })
   })
 
-  const data = await runInTenantScope(session.permissions, prisma(), async (tx) => {
+  const data = await runInTenantReadScope(session.permissions, prisma(), async (tx) => {
     try {
       const base = await loadCustomerProfile({ tx, ctx: session.permissions, customerId: id })
       const followUps = await customerDebtFollowUps({ tx, tenantId: session.tenantId, customerId: id })
@@ -114,7 +113,8 @@ export default async function ReceptionCustomerDetailPage({
         orderBy: { dueAt: 'asc' }
       })
 
-      return { ...base, followUps, cycles, messages, notes, internalNotes, installments }
+      const {utcOffsetMinutes} = await readDebtSettings(tx, session.tenantId)
+      return { ...base, followUps, cycles, messages, notes, internalNotes, installments, utcOffsetMinutes }
     } catch {
       return null
     }
@@ -122,7 +122,7 @@ export default async function ReceptionCustomerDetailPage({
   
   if (data === null) notFound()
 
-  const { profile, primaryDoctorName, primaryClinicName, injections, injectionCounts, followUps, cycles, messages, notes, internalNotes, installments } = data
+  const { profile, primaryDoctorName, primaryClinicName, injections, injectionCounts, followUps, cycles, messages, notes, internalNotes, installments, utcOffsetMinutes } = data
   const name = profile.lastName === null ? profile.firstName : `${profile.firstName} ${profile.lastName}`
   
   const appts = paginate(dbAppts, apptsPage)
@@ -135,74 +135,12 @@ export default async function ReceptionCustomerDetailPage({
   // ─────────────────────────────────────────────
   // محاسبات مالی اقساط
   // ─────────────────────────────────────────────
-  const MIDNIGHT = fromClockParts({ hour: 0, minute: 0 })
+  const installmentsData: InstallmentRow[] = installments.map(inst => projectProfileSchedule(inst, new Date(), utcOffsetMinutes))
+  const totalInstallmentsAmount = installmentsData.reduce((sum, inst) => sum + (inst.totalPlanAmount ?? inst.amount), 0n)
+  const totalPaidOnInstallments = installmentsData.reduce((sum, inst) => sum + inst.paidAmount, 0n)
+  const totalCount = installmentsData.reduce((sum, inst) => sum + inst.stages.length, 0)
 
-  let totalCount = 1
-  let totalInstallmentsAmount = 0n
-  
-  // 👈 طرحِ قسطیِ قدیمی (TOTAL:...) باید از noteی **پاک‌شده از توکن‌های ویرایشِ موقت**
-  // خوانده شود — وگرنه OVERRIDE:… که `withOverrideTokens` قبلِ بقیه‌ی note می‌نویسد
-  // باعث می‌شود `startsWith('TOTAL:')` دیگر کار نکند و طرح quietly نادیده گرفته شود.
-  installments.forEach((inst: any) => {
-    const legacy = legacyTotalInNote(inst.note, inst.amount)
-    if (legacy) {
-      if (legacy.count > totalCount) totalCount = legacy.count
-      totalInstallmentsAmount += legacy.amount
-    } else {
-      totalInstallmentsAmount += inst.amount
-    }
-  })
-
-  const totalPaidOnInstallments = installments.reduce((sum: bigint, inst: any) => sum + (inst.paidAmount || 0n), 0n)
-    
-  const installmentsData: InstallmentRow[] = installments.map((inst: any) => {
-    const paidAmount = inst.paidAmount || 0n
-    const totalPlan = inst.totalPlanAmount || inst.amount
-    
-    const instPayments = inst.payments || []
-    const firstPayment = instPayments.length > 0 ? instPayments[0] : null
-    const paidAt = firstPayment ? firstPayment.paidAt : null
-    const paymentMethod = firstPayment ? firstPayment.method : null
-
-    let finalDueAt = new Date(inst.dueAt)
-    let stageAmount = inst.amount
-    const totalInstallments = inst.totalPlanCount || 1
-    const safePerInstallment = inst.amount > 0n ? inst.amount : 1n
-    const paidCount = Math.min(totalInstallments, Math.floor(Number(paidAmount) / Number(safePerInstallment)))
-
-    if (paidCount > 0 && inst.intervalMonths) {
-      const baseLocalDate = dateToLocalDate(inst.dueAt)
-      const nextLocalDate = addLocalMonths(baseLocalDate, paidCount * inst.intervalMonths)
-      finalDueAt = toUtcInstant(nextLocalDate, MIDNIGHT)
-    }
-
-    // 👈 ویرایش موقتِ این مرحله — دقیقاً همان توابعِ مشترکی که جدول‌های اقساطِ ادمین و
-    // منشی بهره می‌برند (effectiveDueInstant / effectiveAmount): فقط تا زمانی که چیزی
-    // پرداخت نشده سررسید و مبلغِ دستی کاربر اعمال می‌شود؛ بعد از پرداخت، تاریخ و مبلغ
-    // استاندارد (سررسید لنگرخورده + تعداد پرداختی × بازه) دیده می‌شود.
-    finalDueAt = effectiveDueInstant(inst.note, paidAmount, finalDueAt, MIDNIGHT)
-    stageAmount = effectiveAmount(inst.note, paidAmount, inst.amount)
-
-    const isOverdue = paidAmount < totalPlan && !paidAt && finalDueAt < new Date()
-
-    return {
-      id: inst.id,
-      appointmentId: inst.appointmentId,
-      sequence: inst.sequence,
-      amount: stageAmount,
-      totalPlanAmount: inst.totalPlanAmount,
-      dueAt: finalDueAt, 
-      note: inst.note,
-      type: inst.type,
-      status: paidAmount >= totalPlan ? 'PAID' : isOverdue ? 'OVERDUE' : 'PENDING', 
-      paidAmount,
-      paidAt,
-      paymentMethod,
-    }
-  })
-  
   const paymentsData: PaymentRow[] = profile.payments
-    .filter((p: any) => !p.installmentId)
     .map((p: any) => ({
       id: p.id,
       amount: p.amount,
@@ -251,7 +189,7 @@ export default async function ReceptionCustomerDetailPage({
     }
   });
 
-  const nextInst = installmentsData.find((i) => i.status !== 'PAID')
+  const nextInst = installmentsData.filter(i => i.status !== 'PAID').sort((a,b) => a.dueAt.getTime() - b.dueAt.getTime())[0]
   const balance = profile.chargedTotal - profile.paidTotal
 
   return (
@@ -313,6 +251,7 @@ export default async function ReceptionCustomerDetailPage({
 
       {tab === 'payments' && (
         <div className="w-full min-w-0">
+          <CustomerDocuments ctx={session.permissions} staff={session} customerId={id} returnTo="/reception/operations/receivables" />
           <PaymentsTab
             customerId={profile.id}
             customerName={name}

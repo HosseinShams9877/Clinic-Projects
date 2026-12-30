@@ -1,3 +1,4 @@
+import { FinanceTabs } from '@/app/_payments/finance-tabs'
 import type { Metadata } from 'next'
 import { prisma, runInTenantScope } from '@/core/db'
 import { realClock } from '@/core/lib/clock'
@@ -115,7 +116,7 @@ export default async function AdminDebtsPage({ searchParams }: { searchParams: a
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-bold text-ink">بدهکاری‌ها</h1>
+        <FinanceTabs session={session} active="debts" />
         <p className="text-sm text-ink-2">سررسیدهای پرداخت‌نشده و نیازمند پیگیری</p>
       </div>
       <div className="flex items-start gap-3 rounded-lg bg-info-bg px-4 py-3 text-sm text-info border border-info/20">

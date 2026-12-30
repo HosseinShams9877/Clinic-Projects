@@ -43,14 +43,21 @@ export function entryActions(s: Store, kind: string, d: Data) {
     d.status === t.rescheduled
   )
     return []
-  if (kind === 'part') return unsettled(d) > 0 ? ['settle', 'split'] : []
+  if (kind === 'part') return unsettled(d) > 0 ? ['settle', 'moveDue', 'split'] : []
   if (kind === 'settlement')
     return s.find('part', d.part!)?.data.status === t.rescheduled ? [] : ['reversal']
   if (kind === 'salary') return ['edit', 'void']
-  if (['expense', 'claim', 'bill'].includes(kind))
-    return s.list('settlement').some((r) => r.data.source === d.id && r.data.status !== t.cancelled)
-      ? []
-      : ['void']
+  if (['expense', 'claim', 'bill'].includes(kind)) {
+    const open = s
+      .list('part')
+      .some(
+        (r) => r.data.source === d.id && r.data.status !== t.rescheduled && unsettled(r.data) > 0,
+      )
+    const settled = s
+      .list('settlement')
+      .some((r) => r.data.source === d.id && r.data.status !== t.cancelled)
+    return [...(open && s.area !== 'expenses' ? ['replan'] : []), ...(!settled ? ['void'] : [])]
+  }
   return []
 }
 async function schedule(s: Store, root: string, source: string, d: Data, amount: number) {
@@ -66,6 +73,8 @@ async function schedule(s: Store, root: string, source: string, d: Data, amount:
       source,
       party: d.party,
       document: d.document,
+      financeClass: d.financeClass,
+      customer: d.customer,
       title: d.title,
       method: d.method,
       bank: d.bank,
@@ -125,11 +134,79 @@ export async function writeEntry(
       t.duplicate,
     )
     check(d.due! >= d.day!, t.date)
+    if (d.customer) d.party = s.label('financeCustomer', d.customer)
     await schedule(s, kind, ref, d, Number(d.amount))
     return s.save(kind, ref, { ...d, id: ref, status: t.issued })
   }
+  if (action === 'replan') {
+    const lines = s
+      .list('part')
+      .filter(
+        (r) => r.data.source === ref && r.data.status !== t.rescheduled && unsettled(r.data) > 0,
+      )
+    check(d.due! >= old.day!, t.date)
+    await schedule(
+      s,
+      kind,
+      ref,
+      { ...old, ...d },
+      lines.reduce((total, row) => total + unsettled(row.data), 0),
+    )
+    for (const line of lines)
+      await s.save('part', line.ref, { ...line.data, status: t.rescheduled })
+    return
+  }
   const source = s.get(old.root!, old.source!)
   check(source.status !== t.cancelled)
+  if (action === 'moveDue') {
+    check(d.due! >= source.day!, t.date)
+    const siblings = s
+      .list('part')
+      .filter(
+        (row) =>
+          row.ref !== ref &&
+          row.data.source === old.source &&
+          row.data.status !== t.rescheduled &&
+          row.data.due! >= old.due! &&
+          unsettled(row.data) > 0,
+      )
+      .sort((a, b) => a.data.due!.localeCompare(b.data.due!))
+    const previous = unsettled(old)
+    const next = Number(d.amount)
+    check(next > 0, t.over)
+    if (next < previous) {
+      // Keep all existing deadlines and put the difference in a new row.
+      const lastDue = siblings.at(-1)?.data.due ?? d.due!
+      const due = addLocalMonths(
+        asLocalDate(lastDue > d.due! ? lastDue : d.due!),
+        Number(source.interval || 1),
+      )
+      await schedule(
+        s,
+        old.root!,
+        old.source!,
+        { ...source, ...old, due, parts: '1' },
+        previous - next,
+      )
+    } else if (next > previous) {
+      let increase = next - previous
+      check(increase <= siblings.reduce((total, row) => total + unsettled(row.data), 0), t.over)
+      // Retain the nearer deadlines and absorb the difference from the last open rows.
+      for (const sibling of siblings.reverse()) {
+        if (!increase) break
+        const reduction = Math.min(unsettled(sibling.data), increase)
+        const amount = Number(sibling.data.amount) - reduction
+        const paid = Number(sibling.data.paid)
+        await s.save('part', sibling.ref, {
+          ...sibling.data,
+          amount: String(amount),
+          status: amount === 0 ? t.rescheduled : amount === paid ? t.done : sibling.data.status!,
+        })
+        increase -= reduction
+      }
+    }
+    return s.save(kind, ref, { ...old, due: d.due!, amount: String(Number(old.paid) + next) })
+  }
   if (action === 'split') {
     check(d.due! >= source.day!, t.date)
     await schedule(s, old.root!, old.source!, { ...old, ...d }, unsettled(old))

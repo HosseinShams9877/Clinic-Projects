@@ -12,6 +12,7 @@ import { restricted } from './permissions'
 import { can } from '@/modules/roles-permissions'
 import { operationGate } from './catalog'
 import { Workspace } from './workspace'
+import { FinanceTabs } from '@/app/_payments/finance-tabs'
 import { submit } from './actions'
 import { financeAreas, ledgerText as t } from './catalog'
 import { ledgerView } from './ledger'
@@ -19,7 +20,7 @@ import { isValidLocalDate, toLatinDigits } from '@/core/localization'
 
 export interface ScreenProps {
   params: Promise<{ area: string }>
-  searchParams: Promise<{ branch?: string; month?: string }>
+  searchParams: Promise<{ branch?: string; month?: string; document?: string }>
 }
 function present(s: Store) {
   const { area, panel, list, find, today, actor } = s
@@ -184,7 +185,7 @@ export async function Screen({ panel, params, searchParams }: ScreenProps & { pa
     area === 'inventory' &&
     !(await restricted(session)).includes('suppliers') &&
     (!gate || can(session.permissions, gate))
-  const { branch, month: input } = await searchParams
+  const { branch, month: input, document } = await searchParams
   const result = await runInTenantReadScope(session.permissions, prisma(), async (tx) => {
     const s = await load(tx, session, panel, area, branch || '')
     if (panel === 'doctor' && area === 'inventory') delete s.options.supplier
@@ -203,6 +204,7 @@ export async function Screen({ panel, params, searchParams }: ScreenProps & { pa
   })
   return (
     <div className="flex min-w-0 flex-col gap-5">
+      {(area === 'receivables' || area === 'payables' || area === 'expenses' || area === 'costs') && <FinanceTabs session={session} panel={panel} active={area} />}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold text-ink">{titles[area]}</h1>
         {result.clinics.length > 1 && (
@@ -254,7 +256,8 @@ export async function Screen({ panel, params, searchParams }: ScreenProps & { pa
       )}
       <Workspace
         supplierLink={supplierLink}
-        key={area + ':' + result.scope}
+        document={document}
+        key={area + ':' + result.scope + ':' + (document ?? '')}
         {...result}
         area={area}
         submit={submit.bind(null, panel, area, result.scope, result.version)}

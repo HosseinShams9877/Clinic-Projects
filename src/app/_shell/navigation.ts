@@ -14,7 +14,7 @@ import type { IconName } from '@/core/components/icons'
 import { Permission, type Role } from '@/core/constants'
 import type { TenantContext } from '@/core/tenant'
 
-import { NAV_GROUPS, NAV_LABELS, PANEL_HOMES } from '@/app/catalog'
+import { NAV_GROUPS, navFinance, NAV_LABELS, PANEL_HOMES } from '@/app/catalog'
 
 import { can } from '@/modules/roles-permissions'
 
@@ -27,6 +27,7 @@ export type Panel = 'admin' | 'doctor' | 'reception' | 'account'
 export interface NavItem {
   readonly label: string
   readonly href?: string
+  readonly activePaths?: readonly string[]
   readonly icon: IconName
   readonly permission?: Permission
   readonly badge?: number
@@ -91,14 +92,15 @@ export function staffNavigation(
   ]) {
     if (link) pages.push(link)
   }
+  const receivable = page('installments', 'cash')
+  const followUp = page('debts', 'debt')
+  const reports = page('financial-reports', 'reports')
   group(NAV_GROUPS.finance, 'invoice', [
-    page('debts', 'debt'),
-    page('installments', 'payment'),
-    operation('receivables', 'cash'),
+    receivable && {...receivable, label:navFinance.receivable, activePaths:[base+'operations/receivables']},
+    followUp && {...followUp,label:navFinance.follow},
     operation('payables', 'money'),
     operation('expenses', 'invoice'),
-    page('financial-reports', 'reports'),
-    operation('costs', 'reports'),
+    reports && {...reports,label:navFinance.reports,activePaths:[base+'operations/costs']},
   ])
   group(NAV_GROUPS.outreach, 'message', [
     page('leads', 'customer'),

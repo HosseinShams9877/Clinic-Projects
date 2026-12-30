@@ -23,6 +23,8 @@ import {
 } from './catalog'
 type Entry = Row & { actions: string[] }
 const names: Data = {
+  moveDue: forms.moveDue![0],
+  replan: forms.replan![0],
   ...labels,
   ...kinds,
   monthly: copy.monthly,
@@ -64,6 +66,7 @@ const PAGE_SIZE = 20
 const num = (n: string) => (/^\d+(\.\d+)?$/.test(n) && n.length < 13 ? formatNumber(Number(n)) : n)
 export function Workspace({
   supplierLink,
+  document: documentRef,
   rows,
   stats,
   options,
@@ -74,6 +77,7 @@ export function Workspace({
   scope,
 }: {
   supplierLink?: boolean
+  document?: string
   scope: string
   rows: Entry[]
   stats: Data
@@ -83,11 +87,11 @@ export function Workspace({
   today: string
   submit: (f: FormData) => Promise<{ ok: boolean; message: string }>
 }) {
-  const [tab, setTab] = useState(tabs[area][0]!)
+  const [tab, setTab] = useState(documentRef && area === 'receivables' ? 'part' : tabs[area][0]!)
   const doctor = area === 'inventory' && !create.includes('item')
   const [q, search] = useState('')
   const [filter, setFilter] = useState('')
-  const [source, setSource] = useState('')
+  const [source, setSource] = useState(documentRef ?? '')
   const [pageIndex, setPageIndex] = useState(0)
   const [edit, setEdit] = useState<{ kind: string; action: string; row?: Entry }>()
   const [notice, setNotice] = useState('')
@@ -140,7 +144,7 @@ export function Workspace({
     }
     if (key === 'source')
       return (
-        rows.find((r) => r.ref === v && ['call', 'incident', 'receipt'].includes(r.kind))?.data
+        rows.find((r) => r.ref === v && ['call', 'incident', 'receipt','claim','bill','expense'].includes(r.kind))?.data
           .title || v.slice(0, 8)
       )
     if (key === 'actor') return options.person?.find((o) => o.id === v)?.label || v.slice(0, 8)
@@ -159,7 +163,7 @@ export function Workspace({
         )[v] || v
       )
     return (
-      options[key]?.find((o) => o.id === v)?.label ||
+      (key === 'customer' ? options.financeCustomer : options[key])?.find((o) => o.id === v)?.label ||
       rows.find((r) => r.kind === key && r.ref === v)?.data.name ||
       (['code', 'mobile', 'invoice', 'lot', 'provider'].includes(key) ? v : num(v))
     )
@@ -167,7 +171,7 @@ export function Workspace({
   const all = rows.filter((r) => r.kind === tab)
   const filtered = all.filter(
     (r) =>
-      (tab !== 'recipient' || !source || r.data.source === source) &&
+      (!source || !['recipient','part','settlement'].includes(tab) || r.data.source === source) &&
       (!filter || r.data.status === filter || r.data.statusRecord === filter) &&
       toLatinDigits(
         Object.entries(r.data)

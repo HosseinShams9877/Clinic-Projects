@@ -235,6 +235,8 @@ export const creation: Record<Area, string[]> = {
   calls: ['call'],
   cms: ['content', 'policy'],
 }
+labels.financeClass = 'نوع سند'
+labels.customer = 'پرونده مشتری'
 labels.delivery = 'ارسال پیامک پس از تأیید'
 forms.call![1] += ' resource@resource?'
 export const ledgerText = {
@@ -332,12 +334,14 @@ Object.assign(kinds, {
 const schedule = 'due:D parts# interval#? method=نقد|واریز|کارت‌خوان|چک cheque? bank? note?'
 const documentFields = 'document party title day:D amount# ' + schedule
 Object.assign(forms, {
-  claim: ['ثبت دریافتنی', documentFields],
-  bill: ['ثبت پرداختنی', documentFields],
+  claim: ['ثبت دریافتنی', 'financeClass=عادی|وام? customer@financeCustomer? ' + documentFields],
+  bill: ['ثبت پرداختنی', 'financeClass=عادی|وام? ' + documentFields],
   expense: ['هزینه عمومی', 'category ' + documentFields],
   salary: ['حقوق و سهم همکاری', 'person@person month fixed# percent# note?'],
   settle: ['ثبت تسویه', 'day:D amount# method=نقد|واریز|کارت‌خوان|چک cheque? bank? note?'],
   split: ['تقسیم باقیمانده', schedule],
+  moveDue: ['ویرایش مبلغ و تاریخ سررسید', 'due:D amount#'],
+  replan: ['بازتعریف کل مانده', schedule],
   reversal: ['برگشت پرداخت', 'reason'],
   void: ['ابطال سند', 'reason'],
   resource: ['تعریف منبع', 'name type=دستگاه|اتاق capacity# enabled=فعال|غیرفعال note?'],

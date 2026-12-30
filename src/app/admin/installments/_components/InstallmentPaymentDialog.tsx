@@ -37,7 +37,9 @@ export function InstallmentPaymentDialog({
   installmentId,
   customerName, 
   amountDue, 
-  maxTotalRemaining, 
+  maxTotalRemaining,
+  stageIndex,
+  expectedPaid,
   panel,
   onSuccess 
 }: { 
@@ -46,7 +48,9 @@ export function InstallmentPaymentDialog({
   installmentId: string,
   customerName: string, 
   amountDue: bigint | string, 
-  maxTotalRemaining: bigint, 
+  maxTotalRemaining: bigint,
+  stageIndex?: number,
+  expectedPaid?: string,
   panel?: 'admin' | 'reception' | 'doctor'
   onSuccess: () => void 
 }) {
@@ -101,6 +105,8 @@ export function InstallmentPaymentDialog({
           method,
           receiveDate: receiveDate || todayLocalDate(realClock()),
           receiveTime: receiveTime || '10:00',
+          stageIndex,
+          expectedPaid,
         }
       )
 

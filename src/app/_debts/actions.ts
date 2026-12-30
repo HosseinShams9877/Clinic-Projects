@@ -11,7 +11,8 @@ import { recordFollowUp, rescheduleDueDate, readDebtSettings } from '@/modules/d
 import type { Panel } from '@/app/_shell/navigation'
 import {requirePermission} from '@/modules/roles-permissions'
 import { resolveStaffPanel } from '@/app/_shell/session'
-import { withOverrideTokens, stripOverrideTokens } from '@/app/_payments/installment-overrides'
+import { stripOverrideTokens } from '@/app/_payments/installment-overrides'
+import { advanceInstallmentSchedule, editInstallmentStage, installmentSchedule, stripScheduleState, type PlanRecord } from '@/modules/payments'
 import { moduleFailureMessage } from '../_shared/module-failure'
 
 export type ActionResult = { readonly ok: true } | { readonly ok: false; readonly message: string }
@@ -55,14 +56,25 @@ async function inTenantScope<T>(
     const ctx=session.permissions
     requirePermission(ctx,target.follow?'follow_up_debt':'record_payment')
     if(!target.appointmentId&&!target.installmentId)throw new Error('INVALID_RECORD')
-    await tx.appointment.findFirstOrThrow({where:{tenantId:ctx.tenantId,...(target.appointmentId?{id:target.appointmentId}:{installments:{some:{id:target.installmentId!}}}),...(ctx.role==='DOCTOR'?{doctorId:ctx.userId}:{}),...(ctx.clinicId?{clinicId:ctx.clinicId}:{})},select:{id:true}})
-    return block({
+    const appointment = await tx.appointment.findFirstOrThrow({where:{tenantId:ctx.tenantId,...(target.appointmentId?{id:target.appointmentId}:{installments:{some:{id:target.installmentId!}}}),...(ctx.role==='DOCTOR'?{doctorId:ctx.userId}:{}),...(ctx.clinicId?{clinicId:ctx.clinicId}:{})},select:{id:true,customerId:true}})
+    {
+      // Serialize plan edits and receipts for this appointment before reading the balance.
+      await tx.appointment.update({where:{id:appointment.id,tenantId:ctx.tenantId},data:{updatedAt:realClock()}})
+    }
+    const answer = await block({
       tx,
       ctx: session.permissions,
       tenantId: session.tenantId,
       userId: session.permissions.userId,
-    })},
-  ).catch((error: unknown) => {
+    })
+    return { answer, customerId: appointment.customerId }
+  }, { timeout: 15000, maxWait: 5000 }).then(({answer,customerId}) => {
+    if (!(answer && typeof answer === 'object' && 'ok' in answer && answer.ok === false)) {
+      revalidateDebts()
+      if (customerId) revalidateCustomer(customerId)
+    }
+    return answer
+  }).catch((error: unknown) => {
     console.error('\n\n🚨 [Error in inTenantScope] 🚨\n', error, '\n\n')
     return { ok: false, message: moduleFailureMessage(error) } as const
   })
@@ -77,6 +89,12 @@ function revalidateDebts(): void {
   revalidatePath('/admin/installments')
   revalidatePath('/reception/installments')
   revalidatePath('/doctor/installments')
+  for (const panel of ['admin', 'reception', 'doctor']) {
+    revalidatePath('/' + panel + '/financial-reports')
+    revalidatePath('/' + panel + '/operations/receivables')
+    revalidatePath('/' + panel + '/operations/costs')
+  }
+  revalidatePath('/account/payments')
 }
 
 /**
@@ -94,7 +112,7 @@ function revalidateCustomer(customerId: string): void {
  */
 async function syncInstallmentPaidAmount(
   tx: ScopeArgs['tx'],
-  installments: readonly { id: string; paidAmount: bigint; totalPlanAmount: bigint | null; amount: bigint }[],
+  installments: readonly (PlanRecord & {id:string; tenantId:string})[],
   totalPlanAmount: bigint,
   newPaidTotal: bigint,
 ) {
@@ -103,10 +121,10 @@ async function syncInstallmentPaidAmount(
 
   for (const inst of installments) {
     const instTotal = inst.totalPlanAmount ?? inst.amount
-    if (inst.paidAmount < instTotal) {
+    if (inst.paidAmount < instTotal && capped >= inst.paidAmount) {
       await tx.installment.update({
         where: { id: inst.id },
-        data: { paidAmount: capped },
+        data: { paidAmount: capped, note: advanceInstallmentSchedule(inst, capped) },
       })
     }
   }
@@ -139,28 +157,18 @@ export async function recordPaymentAction(
       throw new Error('Appointment or customer not found')
     }
 
-    let openInstallment = null
-    if (input.installmentId) {
-      openInstallment = await tx.installment.findUnique({
-        where: { id: input.installmentId, tenantId }
-      })
-    } else {
-      openInstallment = await tx.installment.findFirst({
-        where: { appointmentId, tenantId, paidAmount: { lt: 999999999999n } },
-        orderBy: { sequence: 'desc' }
-      })
-    }
-
+    const openInstallment = await activePlan(tx, tenantId, appointmentId, input.installmentId)
+    if (input.installmentId && !openInstallment) return {ok:false as const,message:'سررسید فعال پیدا نشد.'}
     const totalPaidBefore = await tx.payment.aggregate({
       where: { tenantId, appointmentId },
-      _sum: { amount: true },
+      _sum: { amount: true, discountAmount: true },
     })
-    const paidSoFar = totalPaidBefore._sum.amount ?? 0n
+    const paidSoFar = (totalPaidBefore._sum.amount ?? 0n) + (totalPaidBefore._sum.discountAmount ?? 0n)
 
     const totalPlan = openInstallment ? (openInstallment.totalPlanAmount ?? openInstallment.amount) : 0n
-    const ceiling = openInstallment ? totalPlan : appointment.priceAtBooking
+    const ceiling = openInstallment ? totalPlan - openInstallment.paidAmount : appointment.priceAtBooking - paidSoFar
 
-    if (amountBigInt + discountBigInt > ceiling - paidSoFar) {
+    if (amountBigInt + discountBigInt > ceiling) {
       return {
         ok: false as const,
         message: 'مبلغ پرداختی نمی‌تواند بیشتر از باقی‌مانده بدهی باشد.',
@@ -186,18 +194,12 @@ export async function recordPaymentAction(
       })
     }
 
-    if (openInstallment && amountBigInt > 0n) {
-      const openInstallments = await tx.installment.findMany({
-        where: { appointmentId, tenantId }
-      })
-      
-      const onlyOpen = openInstallments.filter(i => i.paidAmount < (i.totalPlanAmount ?? i.amount))
-
+    if (openInstallment && amountBigInt + discountBigInt > 0n) {
       await syncInstallmentPaidAmount(
         tx,
-        onlyOpen,
+        [openInstallment],
         totalPlan,
-        openInstallment.paidAmount + amountBigInt,
+        openInstallment.paidAmount + amountBigInt + discountBigInt,
       )
     }
 
@@ -214,7 +216,6 @@ export async function recordPaymentAction(
   })
 
   if (!('succeeded' in result)) return result
-  revalidateDebts()
   return { ok: true }
 }
 
@@ -260,22 +261,12 @@ export async function recordPaymentWithInstallmentsAction(
 
     const totalPaidBefore = await tx.payment.aggregate({
       where: { tenantId, appointmentId },
-      _sum: { amount: true },
+      _sum: { amount: true, discountAmount: true },
     })
-    const paidSoFar = totalPaidBefore._sum.amount ?? 0n
+    const paidSoFar = (totalPaidBefore._sum.amount ?? 0n) + (totalPaidBefore._sum.discountAmount ?? 0n)
 
-    let currentInstallment = null
-    if (input.installmentId) {
-      currentInstallment = await tx.installment.findUnique({
-        where: { id: input.installmentId, tenantId }
-      })
-    } else {
-      currentInstallment = await tx.installment.findFirst({
-        where: { appointmentId, tenantId },
-        orderBy: { sequence: 'desc' }
-      })
-    }
-
+    const currentInstallment = await activePlan(tx, tenantId, appointmentId, input.installmentId)
+    if (input.installmentId && !currentInstallment) return {ok:false as const,message:'سررسید فعال پیدا نشد.'}
     const totalDebt = currentInstallment
       ? (currentInstallment.totalPlanAmount ?? currentInstallment.amount)
       : appointment.priceAtBooking
@@ -305,8 +296,6 @@ export async function recordPaymentWithInstallmentsAction(
      * two paths cannot disagree about what remains.
      */
     const outstandingBalance = limitCheck
-    const effectiveAmount = amountBigInt > 0n ? amountBigInt : outstandingBalance
-    const payableAmount = effectiveAmount - discountBigInt
 
     if (!isInstallmentMode && amountBigInt + discountBigInt > limitCheck) {
       return {
@@ -323,12 +312,13 @@ export async function recordPaymentWithInstallmentsAction(
     }
 
     if (isInstallmentMode && input.installmentCount > 0) {
+      if (!Number.isInteger(input.installmentCount) || input.installmentCount > 60 || intervalMonths < 1 || intervalMonths > 12 || !Number.isInteger(intervalMonths)) return {ok:false as const,message:'تعداد یا فاصله اقساط معتبر نیست.'}
       const allInstallments = await tx.installment.findMany({
         where: { appointmentId, tenantId },
         orderBy: { sequence: 'desc' },
       })
 
-      const remainingAmount = payableAmount
+      const remainingAmount = outstandingBalance - discountBigInt
 
       if (remainingAmount <= 0n) {
         return { ok: false, message: 'بدهی به طور کامل پرداخت شده است.' }
@@ -373,6 +363,7 @@ export async function recordPaymentWithInstallmentsAction(
       }
       
       const newPerInstallmentAmount = remainingAmount / BigInt(input.installmentCount)
+      if (newPerInstallmentAmount === 0n) throw new Error('Invalid installment amount')
 
       const newInstallment = await tx.installment.create({
         data: {
@@ -387,7 +378,7 @@ export async function recordPaymentWithInstallmentsAction(
           intervalMonths,
           type: input.method === 'CHEQUE' ? 'CHEQUE' : 'INSTALLMENT',
           // 👈 ویرایش موقتِ مرحله‌ی قبل نباید به طرح جدید نشت کند
-          note: stripOverrideTokens(input.note ?? null),
+          note: stripScheduleState(stripOverrideTokens(input.note ?? null)),
         }
       })
 
@@ -431,18 +422,12 @@ export async function recordPaymentWithInstallmentsAction(
         }
       })
 
-      if (currentInstallment && amountBigInt > 0n) {
-        const openInstallments = await tx.installment.findMany({
-          where: { appointmentId, tenantId }
-        })
-        
-        const onlyOpen = openInstallments.filter(i => i.paidAmount < (i.totalPlanAmount ?? i.amount))
-
+      if (currentInstallment && amountBigInt + discountBigInt > 0n) {
         await syncInstallmentPaidAmount(
           tx,
-          onlyOpen,
+          [currentInstallment],
           totalDebt,
-          currentInstallment.paidAmount + amountBigInt,
+          currentInstallment.paidAmount + amountBigInt + discountBigInt,
         )
       }
     }
@@ -463,7 +448,6 @@ export async function recordPaymentWithInstallmentsAction(
     return result
   }
   
-  revalidateDebts()
   return { ok: true }
 }
 
@@ -524,7 +508,6 @@ export async function recordFollowUpWithDetailsAction(
   })
 
   if (!('succeeded' in result)) return result
-  revalidateDebts()
   return { ok: true }
 }
 
@@ -559,7 +542,6 @@ export async function recordFollowUpAction(
   })
 
   if (!('succeeded' in result)) return result
-  revalidateDebts()
   return { ok: true }
 }
 
@@ -569,6 +551,15 @@ export async function rescheduleDueDateAction(
   input: RescheduleInput,
 ): Promise<ActionResult> {
   const result = await inTenantScope(panel, {appointmentId,follow:true}, async ({ tx, ctx, tenantId }) => {
+    const plan = await activePlan(tx, tenantId, appointmentId)
+    if (plan) {
+      const {utcOffsetMinutes} = await readDebtSettings(tx, tenantId)
+      const stage = installmentSchedule(plan, utcOffsetMinutes)[0]
+      const note = stage && editInstallmentStage(plan, stage.index, stage.amount, input.dueDate, utcOffsetMinutes)
+      if (!note) return {ok:false as const,message:'تاریخ سررسید معتبر نیست.'}
+      await tx.installment.update({where:{id:plan.id,tenantId},data:{note}})
+      return SUCCESS
+    }
     await rescheduleDueDate({
       tx,
       ctx,
@@ -580,14 +571,13 @@ export async function rescheduleDueDateAction(
   })
 
   if (!('succeeded' in result)) return result
-  revalidateDebts()
   return { ok: true }
 }
 
 export async function recordInstallmentPaymentAction(
   panel: Panel,
   installmentId: string,
-  input: { amount: string; method: string; receiveDate: string; receiveTime: string }
+  input: { amount: string; method: string; receiveDate: string; receiveTime: string; stageIndex?: number; expectedPaid?: string }
 ): Promise<ActionResult> {
   let dbMethod = input.method
   if (input.method === 'POS' || input.method === 'CARD_TO_CARD') dbMethod = 'CARD'
@@ -609,10 +599,12 @@ export async function recordInstallmentPaymentAction(
     const customerId = currentInstallment.appointment.customerId
     const appointmentId = currentInstallment.appointmentId
 
-    const totalPlan = currentInstallment.totalPlanAmount ?? currentInstallment.amount
-    const remainingForThisInstallment = totalPlan - currentInstallment.paidAmount
-    if (paymentAmount > remainingForThisInstallment) {
-      return { ok: false, message: 'مبلغ پرداختی نمی‌تواند بیشتر از باقی‌مانده این قسط باشد.' }
+    const settings = await readDebtSettings(tx, tenantId)
+    const stage = installmentSchedule(currentInstallment, settings.utcOffsetMinutes)[0]
+    if (!stage || paymentAmount <= 0n || paymentAmount > stage.amount ||
+        (input.stageIndex !== undefined && stage.index !== input.stageIndex) ||
+        (input.expectedPaid !== undefined && String(currentInstallment.paidAmount) !== input.expectedPaid)) {
+      return { ok: false, message: 'مبلغ یا وضعیت این سررسید تغییر کرده است. صفحه را تازه کنید.' }
     }
 
     // 👈 تاریخ و ساعت دریافت از فرم — وقتی فرم چیزی نگفته، همان لحظه ثبت می‌خوره
@@ -629,80 +621,41 @@ export async function recordInstallmentPaymentAction(
         kind: PaymentKind.Partial,
         discountAmount: 0n,
         discountReason: null,
-        note: `پرداخت بابت قسط ${currentInstallment.sequence}`,
+        note: `پرداخت بابت سررسید ${stage.index + 1} · ${stage.day}`,
         paidAt,
         installmentId: currentInstallment.id,
       }
     })
 
-    const openInstallments = await tx.installment.findMany({
-      where: { appointmentId, tenantId }
+    const paidAmount = currentInstallment.paidAmount + paymentAmount
+    await tx.installment.update({
+      where: {id: installmentId, tenantId},
+      data: { paidAmount, note: advanceInstallmentSchedule(currentInstallment, paidAmount, settings.utcOffsetMinutes) },
     })
-    
-    const onlyOpen = openInstallments.filter(i => i.paidAmount < (i.totalPlanAmount ?? i.amount))
-
-    let totalPaidBefore = 0n
-    for (const inst of onlyOpen) {
-      if (inst.paidAmount > totalPaidBefore) {
-        totalPaidBefore = inst.paidAmount
-      }
-    }
-
-    let newTotalPaid = totalPaidBefore + paymentAmount
-    if (newTotalPaid > totalPlan) {
-      newTotalPaid = totalPlan
-    }
-
-    for (const inst of onlyOpen) {
-      await tx.installment.update({
-        where: { id: inst.id },
-        data: { paidAmount: newTotalPaid }
-      })
-    }
-    
     return SUCCESS
   })
-
   if (!('succeeded' in result)) return result
-  revalidateDebts()
   return { ok: true }
 }
 
 export async function updateInstallmentAction(
   panel: Panel,
   installmentId: string,
-  input: { newDueDate: string; newAmount: string }
+  input: { newDueDate: string; newAmount: string; stageIndex?: number; expectedPaid?: string }
 ): Promise<ActionResult> {
   const result = await inTenantScope(panel, {installmentId,follow:false}, async ({ tx, tenantId }) => {
-    const amountBigInt = asAmount(input.newAmount)
-
-    const currentInst = await tx.installment.findUnique({
-      where: { id: installmentId, tenantId },
-      // 👈 برای revalidate کردن صفحه‌ی مشتری: ویرایشِ موقت باید روی پروفایل هم
-      // فوراً دیده شود، نه فقط روی جدول‌های بدهی/قسط
-      select: {
-        id: true,
-        note: true,
-        appointment: { select: { customerId: true } },
-      },
-    })
-    if (!currentInst) throw new Error('Installment not found')
-
-    // 👈 ویرایش فقط برای همین مرحله است: تاریخ و مبلغ موقت در note ذخیره می‌شوند
-    // و ستون‌های `dueAt`/`amount` دست‌نخورده باقی می‌مانند. وقتی قسط پرداخت شد
-    // و سیستم به مرحله‌ی بعد رفت، سررسید و مبلغ استاندارد دوباره استفاده می‌شوند.
-    await tx.installment.update({
-      where: { id: installmentId, tenantId },
-      data: {
-        note: withOverrideTokens(currentInst.note, input.newDueDate, amountBigInt)
-      }
-    })
-    return { succeeded: true as const, customerId: currentInst.appointment.customerId }
+    const row = await tx.installment.findUniqueOrThrow({where:{id:installmentId,tenantId}})
+    const settings = await readDebtSettings(tx, tenantId)
+    const first = installmentSchedule(row, settings.utcOffsetMinutes)[0]
+    const note = first && editInstallmentStage(row, input.stageIndex ?? first.index, asAmount(input.newAmount), input.newDueDate, settings.utcOffsetMinutes)
+    if (!note || (input.expectedPaid !== undefined && input.expectedPaid !== String(row.paidAmount))) {
+      return {ok:false as const, message:'تاریخ یا مبلغ سررسید معتبر نیست یا مانده تغییر کرده است.'}
+    }
+    await tx.installment.update({where:{id:row.id,tenantId},data:{note}})
+    return SUCCESS
   })
   if (!('succeeded' in result)) return result
-  revalidateDebts()
-  if (result.customerId) revalidateCustomer(result.customerId)
-  return { ok: true }
+  return {ok:true}
 }
 
 export async function updateFutureInstallmentsAction(
@@ -737,7 +690,6 @@ export async function updateFutureInstallmentsAction(
     return SUCCESS
   })
   if (!('succeeded' in result)) return result
-  revalidateDebts()
   return { ok: true }
 }
 
@@ -749,14 +701,24 @@ export async function deleteInstallmentAction(
     const inst = await tx.installment.findUnique({ where: { id: installmentId, tenantId } })
     if (!inst) return SUCCESS
     
-    await tx.payment.deleteMany({ where: { installmentId } })
-    await tx.installment.delete({ where: { id: installmentId } })
+    // End the plan; preserve linked receipts and return the unpaid balance to the open debt.
+    await tx.installment.update({
+      where:{id:installmentId,tenantId},
+      data:{totalPlanAmount: inst.paidAmount},
+    })
     
     return SUCCESS
   })
   if (!('succeeded' in result)) return result
-  revalidateDebts()
   return { ok: true }
+}
+
+async function activePlan(tx: ScopeArgs['tx'], tenantId: string, appointmentId: string, installmentId?: string | null) {
+  const plans = await tx.installment.findMany({
+    where:{tenantId,appointmentId,...(installmentId ? {id:installmentId} : {})},
+    orderBy:{sequence:'desc'},
+  })
+  return plans.find(plan => plan.paidAmount < (plan.totalPlanAmount ?? plan.amount)) ?? null
 }
 
 function asAmount(text: string | null): bigint {

@@ -1,3 +1,4 @@
+import { FinanceTabs } from '@/app/_payments/finance-tabs'
 import type { Metadata } from 'next'
 import { prisma, runInTenantScope } from '@/core/db'
 import {requireFeature} from '@/app/_shell/feature-session'
@@ -33,6 +34,8 @@ export default async function ReceptionFinancialReportsPage({
   )
 
   return (
+    <div className="flex min-w-0 flex-col gap-5">
+      <FinanceTabs session={session} active="financial-reports" />
     <ReceptionFinancialReportsClient
       rows={data.rows}
       uniqueDoctors={data.uniqueDoctors}
@@ -48,5 +51,6 @@ export default async function ReceptionFinancialReportsPage({
       doctorId={doctorId}
       bucket={bucket}
     />
+    </div>
   )
 }

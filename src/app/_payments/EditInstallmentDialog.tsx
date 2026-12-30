@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import { useRouter } from 'next/navigation'
 import { JalaliDatePicker } from '@/core/components/date-picker'
 import { Field } from '@/core/components/form'
+import type { installmentSchedule } from '@/modules/payments'
 import { deleteInstallmentAction, updateInstallmentAction } from '@/app/_debts/actions' // 👈 updateInstallmentAction اضافه شد
 import { Icon } from '@/core/components/icons'
 import { toPersianDigits, formatMoney } from '@/core/localization'
@@ -39,6 +40,8 @@ export function EditInstallmentDialog({
   currentAmount,
   panel,
   onTempAmountChange,
+  stages = [],
+  expectedPaid,
 }: {
   installmentId: string
   appointmentId: string
@@ -49,9 +52,12 @@ export function EditInstallmentDialog({
   currentDueDate: string
   currentAmount: string | bigint
   panel: 'reception' | 'admin' | 'doctor'
+  stages?: ReturnType<typeof installmentSchedule>
+  expectedPaid?: string
   onTempAmountChange?: (id: string, amount: bigint | null) => void
 }) {
   const isClient = useIsClient()
+  const [stageIndex, setStageIndex] = useState(stages[0]?.index)
   const [isOpen, setIsOpen] = useState(false)
   const [isPaymentDialogOpen, setIsPaymentDialogOpen] = useState(false)
   
@@ -64,16 +70,18 @@ export function EditInstallmentDialog({
   // 👈 محاسبه مقدار ورودی و چک کردن محدودیت
   const amountTomanStr = toEnglishDigits(amount.replace(/,/g, '')).replace(/[^\d]/g, '')
   const amountRial = amountTomanStr ? BigInt(amountTomanStr) * 10n : 0n
-  const isOverLimit = amountRial > remainingAmount
+  const stage = stages.find(item => item.index === stageIndex)
+  const maxAmount = stage?.maxAmount ?? remainingAmount
+  const isOverLimit = amountRial > maxAmount
 
   const handleSave = () => {
-    if (isOverLimit) return // جلوگیری از ذخیره در صورت وجود خطا
+    if (isOverLimit || amountRial <= 0n) return // جلوگیری از ذخیره در صورت وجود خطا
     
     startTransition(async () => {
       // 👈 فراخوانی اکشن سرور برای ذخیره تاریخ و مبلغ جدید
       const res = await updateInstallmentAction(panel, installmentId, {
         newDueDate: dueDate,
-        newAmount: amountRial.toString()
+        newAmount: amountRial.toString(), stageIndex, expectedPaid
       })
 
       if (res.ok) {
@@ -111,10 +119,13 @@ export function EditInstallmentDialog({
         onClick={(e) => {
           e.preventDefault()
           e.stopPropagation()
+          setStageIndex(stages[0]?.index)
+          setDueDate(currentDueDate)
+          setAmount(formatNumberWithCommas(BigInt(currentAmount) / 10n))
           setIsOpen(true)
         }} 
         className="grid size-8 place-items-center rounded-lg border border-line-2 text-ink-3 hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700 transition-colors"
-        title="ویرایش قسط"
+        title="ویرایش قسط و سررسید"
       >
         <Icon name="edit" size="compact" />
       </button>
@@ -171,6 +182,20 @@ export function EditInstallmentDialog({
               </button>
 
               <div className="flex flex-col gap-3 relative z-10">
+                {stages.length > 1 && (
+                  <label className="flex flex-col gap-2 text-sm font-semibold">
+                    انتخاب سررسید
+                    <select className="rounded-lg border border-line-2 bg-surface p-2" value={stageIndex} onChange={event => {
+                      const selected = stages.find(item => item.index === Number(event.target.value))
+                      if (!selected) return
+                      setStageIndex(selected.index)
+                      setDueDate(selected.day)
+                      setAmount(formatNumberWithCommas(selected.amount / 10n))
+                    }}>
+                      {stages.map(item => <option key={item.index} value={item.index}>{toPersianDigits(item.index+1)} · {toPersianDigits(item.day)} · {formatMoney(item.amount)}</option>)}
+                    </select>
+                  </label>
+                )}
                 <Field label="مبلغ قسط (تومان)">
                   <div className="relative">
                     <input 
@@ -186,7 +211,7 @@ export function EditInstallmentDialog({
                   </div>
                   {isOverLimit && (
                     <p className="mt-1 text-xs font-semibold text-danger">
-                      مبلغ نمی‌تواند بیشتر از باقی‌مانده کل بدهی ({formatMoney(remainingAmount)} تومان) باشد.
+                      مبلغ نمی‌تواند بیشتر از باقی‌مانده کل بدهی ({formatMoney(maxAmount)} تومان) باشد.
                     </p>
                   )}
                 </Field>
@@ -208,7 +233,7 @@ export function EditInstallmentDialog({
               </button>
               <button 
                 onClick={handleSave} 
-                disabled={isPending || isOverLimit} 
+                disabled={isPending || isOverLimit || amountRial <= 0n}
                 className="flex-1 rounded-xl bg-brand py-2 text-xs font-semibold text-ink-inverse flex items-center justify-center gap-1 hover:bg-brand-700 shadow-brand ring-1 ring-brand-300 ring-offset-2 disabled:opacity-50 transition-all"
               >
                 {isPending ? 'در حال ذخیره...' : (<><Icon name="confirm" size="compact" />ذخیره</>)}

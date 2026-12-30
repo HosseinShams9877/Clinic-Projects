@@ -56,6 +56,12 @@ export async function submit(
     }
     revalidatePath('/' + panel + '/operations/' + area)
     if (area === 'cms') revalidatePath('/', 'layout')
+    if (area === 'receivables') {
+      revalidatePath('/account/payments')
+      revalidatePath('/admin/customer/[id]', 'page')
+      revalidatePath('/reception/customers/[id]', 'page')
+      revalidatePath('/doctor/customers/[id]', 'page')
+    }
     return { ok: true, message: task ? copy.checkResult : copy.saved }
   } catch (e) {
     if (e instanceof Invalid) return { ok: false, message: e.message }

@@ -1,3 +1,4 @@
+import { CustomerDocuments } from '@/app/_payments/customer-documents'
 /**
  * The customer's own money — `02-architecture.md` §9's `account/payments.html`.
  *
@@ -18,7 +19,7 @@
 
 import type { Metadata } from 'next'
 
-import { prisma, runInTenantScope } from '@/core/db'
+import { prisma, runInTenantReadScope } from '@/core/db'
 import { Icon } from '@/core/components/icons'
 import type { IconName } from '@/core/components/icons'
 import { cx } from '@/core/lib'
@@ -26,7 +27,8 @@ import { dateToLocalDate, formatDate, formatMoney, formatNumber } from '@/core/l
 
 import { PAYMENTS_PAGE } from '@/app/catalog'
 import { ACCOUNT_PAYMENTS } from '@/app/account/catalog'
-import { customerLedger, PAYMENT_KIND_LABELS, PAYMENT_METHOD_LABELS } from '@/modules/payments'
+import { customerLedger, installmentSchedule, PAYMENT_KIND_LABELS, PAYMENT_METHOD_LABELS } from '@/modules/payments'
+import { readDebtSettings } from '@/modules/debts'
 import { requireCustomerPanel } from '@/app/_shell/session'
 
 export const metadata: Metadata = { title: PAYMENTS_PAGE.title }
@@ -38,9 +40,17 @@ export const metadata: Metadata = { title: PAYMENTS_PAGE.title }
 export default async function AccountPaymentsPage() {
   const session = await requireCustomerPanel()
 
-  const { balance, paid } = await runInTenantScope(session.permissions, prisma(), (tx) =>
-    customerLedger({ tx, tenantId: session.tenantId, customerId: session.customerId }),
-  )
+  const { balance, paid, schedules } = await runInTenantReadScope(session.permissions, prisma(), async tx => {
+    const { tenantId, customerId } = session
+    const { utcOffsetMinutes } = await readDebtSettings(tx, tenantId)
+    const ledger = await customerLedger({ tx, tenantId, customerId })
+    const plans = await tx.installment.findMany({
+      where: {tenantId, appointment:{tenantId, customerId}},
+      orderBy:{dueAt:'asc'},
+    })
+    const schedules = plans.flatMap(plan => installmentSchedule(plan, utcOffsetMinutes).map(stage => ({...stage, id: plan.id + ':' + stage.index, type: plan.type})))
+    return { ...ledger, schedules: schedules.sort((a,b) => a.dueAt.getTime()-b.dueAt.getTime()) }
+  })
 
   return (
     <div className="flex flex-col gap-6">
@@ -55,6 +65,24 @@ export default async function AccountPaymentsPage() {
         <Kpi label={ACCOUNT_PAYMENTS.count} value={formatNumber(paid.length)} icon="payment" tone="bg-info-bg text-info" />
       </div>
 
+      <CustomerDocuments ctx={session.permissions} customerId={session.customerId} />
+      {schedules.length > 0 && <section className="overflow-hidden rounded-lg border border-line bg-surface">
+        <h2 className="border-b border-line px-4 py-3 font-bold">{ACCOUNT_PAYMENTS.scheduleTitle}</h2>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-surface-2 text-ink-3">
+              <tr><Th>{PAYMENTS_PAGE.columns.date}</Th><Th>{PAYMENTS_PAGE.columns.kind}</Th><Th className="text-end">{PAYMENTS_PAGE.columns.amount}</Th></tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {schedules.map(stage => <tr key={stage.id}>
+                <td className="whitespace-nowrap px-4 py-3">{formatDate(stage.day,'short')}</td>
+                <td className="px-4 py-3">{stage.type === 'CHEQUE' ? ACCOUNT_PAYMENTS.chequeTitle : ACCOUNT_PAYMENTS.installmentTitle}</td>
+                <td className="px-4 py-3 text-end font-semibold">{formatMoney(stage.amount)}</td>
+              </tr>)}
+            </tbody>
+          </table>
+        </div>
+      </section>}
       <section className="flex flex-col rounded-lg border border-line bg-surface">
         <div className="border-b border-line px-4 py-3">
           <h2 className="text-base font-bold text-ink">{ACCOUNT_PAYMENTS.historyTitle}</h2>

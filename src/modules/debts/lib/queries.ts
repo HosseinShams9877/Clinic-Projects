@@ -3,7 +3,8 @@
  */
 
 import { AppointmentStatus, DebtBucket, Permission } from '@/core/constants'
-import { fromUtcInstant, toUtcInstant, asLocalDate, fromClockParts, type LocalDate } from '@/core/localization'
+import { fromUtcInstant, type LocalDate } from '@/core/localization'
+import { installmentSchedule } from '@/modules/payments'
 import type { TenantContext } from '@/core/tenant'
 import type { TransactionClient } from '@/core/db/scope'
 import { requirePermission } from '@/modules/roles-permissions'
@@ -13,7 +14,6 @@ import { bucketOf, daysOverdueOf, effectiveDueInstant } from './buckets'
 import { readDebtSettings } from './settings'
 
 const LIST_LIMIT = 10000
-const MIDNIGHT = fromClockParts({ hour: 0, minute: 0 })
 
 const LIVE_STATUSES: string[] = [
   AppointmentStatus.Booked,
@@ -113,26 +113,12 @@ type PaymentSums = {
 }
 
 // 👈 تابع محاسبه دقیق ماه شمسی (دقیقاً مثل فرانت‌اند)
-function addMonthsJalali(dateString: string, monthsToAdd: number): string {
-  const parts = dateString.split('-')
-  let y = Number(parts[0])
-  let m = Number(parts[1])
-  const d = parts[2] // روز کاملاً ثابت می‌مونه
-
-  m += monthsToAdd
-  while (m > 12) {
-    m -= 12
-    y += 1
-  }
-
-  return `${y}-${String(m).padStart(2, '0')}-${d}`
-}
 
 async function tenantDebts(
   tx: TransactionClient,
   tenantId: string,
   now: Date,
-  scope: Partial<{ readonly doctorId: string }> = {},
+  scope: Partial<{ readonly doctorId: string; readonly clinicId: string }> = {},
 ): Promise<DebtBuckets> {
   const settings = await readDebtSettings(tx, tenantId)
 
@@ -166,7 +152,9 @@ async function tenantDebts(
     const paid = sumsForRow?._sum.amount ?? 0n
     const discount = sumsForRow?._sum.discountAmount ?? 0n
     
-    const latestInstallment = row.installments[0]
+    const latestInstallment = row.installments.find(inst => inst.paidAmount < (inst.totalPlanAmount ?? inst.amount))
+    const stages = latestInstallment ? installmentSchedule(latestInstallment, settings.utcOffsetMinutes) : []
+    const stage = stages[0]
 
     let balance = 0n
     let totalInstallments = 0
@@ -179,13 +167,10 @@ async function tenantDebts(
       const totalPlan = latestInstallment.totalPlanAmount ?? latestInstallment.amount
       balance = totalPlan - latestInstallment.paidAmount
       
-      totalInstallments = latestInstallment.totalPlanCount ?? 1
-      paidInstallments = Math.min(
-        totalInstallments,
-        Number(latestInstallment.paidAmount / (latestInstallment.amount > 0n ? latestInstallment.amount : 1n))
-      )
+      paidInstallments = stage?.index ?? 0
+      totalInstallments = paidInstallments + stages.length
       installmentSequence = latestInstallment.sequence
-      installmentAmount = latestInstallment.amount
+      installmentAmount = stage?.amount ?? 0n
       installmentId = latestInstallment.id
     } else {
       balance = charged - discount - paid
@@ -193,22 +178,8 @@ async function tenantDebts(
 
     if (balance <= 0n) continue
 
-    // 👈 ۴. محاسبه داینامیک تاریخ سررسید (روش رشته‌ای دقیق)
-    let dueAt = row.scheduledAt
-    if (latestInstallment) {
-      const baseDate = new Date(latestInstallment.dueAt)
-      const baseDateString = fromUtcInstant(baseDate, settings.utcOffsetMinutes).localDate
-      
-      if (paidInstallments > 0 && latestInstallment.intervalMonths) {
-        const nextLocalDate = addMonthsJalali(baseDateString, paidInstallments * latestInstallment.intervalMonths)
-        dueAt = toUtcInstant(asLocalDate(nextLocalDate), MIDNIGHT, settings.utcOffsetMinutes)
-      } else {
-        dueAt = baseDate
-      }
-    }
-
-    const effectiveDue = effectiveDueInstant({
-      scheduledAt: dueAt,
+    const effectiveDue = stage?.dueAt ?? effectiveDueInstant({
+      scheduledAt: row.scheduledAt,
       override: row.debtDueDateOverride,
       graceDays: settings.debtGraceDays,
     })
@@ -277,7 +248,7 @@ function doctorName(firstName: string, lastName: string | null): string {
 
 export async function contactList(args: { tx: TransactionClient; ctx: TenantContext; now: Date }): Promise<DebtBuckets> {
   requirePermission(args.ctx, Permission.ViewDebts)
-  return tenantDebts(args.tx, args.ctx.tenantId, args.now)
+  return tenantDebts(args.tx, args.ctx.tenantId, args.now, args.ctx.clinicId ? {clinicId:args.ctx.clinicId} : {})
 }
 
 export async function clinicDebts(args: { tx: TransactionClient; ctx: TenantContext; now: Date }): Promise<DebtBuckets> {
@@ -287,7 +258,7 @@ export async function clinicDebts(args: { tx: TransactionClient; ctx: TenantCont
 
 export async function doctorDebts(args: { tx: TransactionClient; ctx: TenantContext; now: Date }): Promise<DebtBuckets> {
   requirePermission(args.ctx, Permission.ViewDebts)
-  return tenantDebts(args.tx, args.ctx.tenantId, args.now, { doctorId: args.ctx.userId })
+  return tenantDebts(args.tx, args.ctx.tenantId, args.now, { doctorId: args.ctx.userId, ...(args.ctx.clinicId ? {clinicId:args.ctx.clinicId} : {}) })
 }
 
 export async function customerDebts(args: { readonly tx: TransactionClient; readonly tenantId: string; readonly customerId: string; readonly now: Date }): Promise<readonly DebtRow[]> {

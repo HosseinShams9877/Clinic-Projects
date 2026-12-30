@@ -1,3 +1,4 @@
+import { FinanceTabs } from '@/app/_payments/finance-tabs'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { prisma, runInTenantScope } from '@/core/db'
@@ -100,7 +101,7 @@ export default async function DoctorDebtsPage({ searchParams }: { readonly searc
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-3">
-        <h1 className="text-2xl font-bold text-ink">{DEBTS_PAGE.doctor.title}</h1>
+        <FinanceTabs session={session} active="debts" />
         <p className="text-sm text-ink-2">{DEBTS_PAGE.doctor.lead}</p>
       </div>
 

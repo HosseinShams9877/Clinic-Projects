@@ -337,8 +337,8 @@ describe("staffNavigation — the routes a person's permissions admit", () => {
       '/doctor',
       '/doctor/customers',
       '/doctor/cycles',
-      '/doctor/debts',
       '/doctor/installments',
+      '/doctor/debts',
       '/doctor/financial-reports',
       '/doctor/operations/inventory',
     ])
@@ -348,13 +348,11 @@ describe("staffNavigation — the routes a person's permissions admit", () => {
     // the grant does *not* do is open any other admin item nor the door itself.
     expect(hrefsOf(staffNavigation('admin', ctx))).toEqual([
       '/admin',
-      '/admin/debts',
       '/admin/installments',
-      '/admin/operations/receivables',
+      '/admin/debts',
       '/admin/operations/payables',
       '/admin/operations/expenses',
       '/admin/financial-reports',
-      '/admin/operations/costs',
       '/admin/reports',
     ])
 
@@ -373,8 +371,8 @@ describe("staffNavigation — the routes a person's permissions admit", () => {
       '/reception/appointments',
       '/reception/customers',
       '/reception/cycles',
-      '/reception/debts',
       '/reception/installments',
+      '/reception/debts',
       '/reception/financial-reports',
       '/reception/leads',
       '/reception/operations/calls',
@@ -394,13 +392,11 @@ describe("staffNavigation — the routes a person's permissions admit", () => {
       '/admin/appointments',
       '/admin/customers',
       '/admin/cycles',
-      '/admin/debts',
       '/admin/installments',
-      '/admin/operations/receivables',
+      '/admin/debts',
       '/admin/operations/payables',
       '/admin/operations/expenses',
       '/admin/financial-reports',
-      '/admin/operations/costs',
       '/admin/leads',
       '/admin/operations/calls',
       '/admin/reports',
@@ -413,22 +409,19 @@ describe("staffNavigation — the routes a person's permissions admit", () => {
     expect(nav).toHaveLength(10)
     expect(nav.filter(item => item.children)).toHaveLength(5)
     expect(nav.find(item => item.icon === 'invoice')?.children?.map(item => item.href)).toEqual([
-      '/admin/debts', '/admin/installments', '/admin/operations/receivables',
-      '/admin/operations/payables', '/admin/operations/expenses',
-      '/admin/financial-reports', '/admin/operations/costs',
+      '/admin/installments', '/admin/debts', '/admin/operations/payables',
+      '/admin/operations/expenses', '/admin/financial-reports',
     ])
     expect(hrefsOf(nav)).toEqual([
       '/admin',
       '/admin/appointments',
       '/admin/customers',
       '/admin/cycles',
-      '/admin/debts',
       '/admin/installments',
-      '/admin/operations/receivables',
+      '/admin/debts',
       '/admin/operations/payables',
       '/admin/operations/expenses',
       '/admin/financial-reports',
-      '/admin/operations/costs',
       '/admin/leads',
       '/admin/operations/calls',
       '/admin/campaigns',

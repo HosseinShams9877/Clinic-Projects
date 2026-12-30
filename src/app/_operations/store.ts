@@ -69,6 +69,21 @@ export async function load(
     )
   }
   const options: Options = {}
+  if (area === 'receivables' && can(ctx, 'record_payment')) {
+    const customers = await tx.customer.findMany({
+      where: {
+        tenantId, isActive: true,
+        OR: [{primaryClinicId:null}, {primaryClinicId:scope}],
+        ...(panel === 'doctor' ? {appointments:{some:{doctorId:actor,clinicId:scope}}} : {}),
+      },
+      select: {id:true, firstName:true, lastName:true, mobile:true},
+      orderBy: [{firstName:'asc'}, {id:'asc'}],
+    })
+    options.financeCustomer = customers.map(customer => ({
+      id:customer.id,
+      label:[customer.firstName, customer.lastName, customer.mobile].filter(Boolean).join(' '),
+    }))
+  }
   if (area === 'cms' && panel === 'admin') {
     const revisions = await tx.operationRecord.findMany({
       where: { ...where, kind: 'audit' },

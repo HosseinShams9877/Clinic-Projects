@@ -139,8 +139,10 @@ export function OperationDialog({
                       const choices = field.source
                         ? (options[field.source] ?? [])
                         : field.options?.map((value) => ({ id: value, label: value }))
-                      const initial =
-                        edit.action === 'edit'
+                    const initial =
+                      edit.action === 'moveDue' && field.name === 'amount'
+                        ? String(Number(edit.row?.data.amount ?? 0) - Number(edit.row?.data.paid ?? 0))
+                        : ['edit', 'moveDue'].includes(edit.action)
                           ? (edit.row?.data[field.name] ?? '')
                           : field.type === 'day' &&
                               field.required &&

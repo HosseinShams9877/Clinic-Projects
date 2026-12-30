@@ -141,6 +141,7 @@ function SidebarItem({
 }
 
 function isActive(pathname: string, item: NavItem, home: string): boolean {
+  if (item.activePaths?.includes(pathname)) return true
   if (item.href === undefined) return false
   if (item.href === home) return pathname === home
   if (item.href === '/admin/customers' && pathname.startsWith('/admin/customer/')) return true

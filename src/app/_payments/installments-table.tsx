@@ -1,21 +1,13 @@
 'use client'
 
 import { useState, useTransition } from 'react'
-import {
-  formatDate,
-  dateToLocalDate,
-  toPersianDigits,
-  addLocalMonths,
-  toUtcInstant,
-  fromClockParts,
-  asLocalDate,
-} from '@/core/localization'
+import { formatDate, dateToLocalDate, toPersianDigits } from '@/core/localization'
 import { realClock } from '@/core/lib/clock'
 import { ADMIN_INSTALLMENTS } from '@/app/catalog'
 import { Icon } from '@/core/components/icons'
 import { InstallmentPaymentDialog } from '@/app/admin/installments/_components/InstallmentPaymentDialog'
 import { EditInstallmentDialog } from '@/app/_payments/EditInstallmentDialog'
-import { overrideAmountInNote, overrideDueInNote } from '@/app/_payments/installment-overrides'
+import type { installmentSchedule } from '@/modules/payments'
 import { deleteInstallmentAction } from '@/app/_debts/actions'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Pagination } from '@/app/_components/Pagination'
@@ -37,7 +29,7 @@ interface InstallmentRow {
   readonly amount: bigint
   readonly paidAmount: bigint
   readonly dueAt: Date
-  readonly note: string | null
+  readonly stages: ReturnType<typeof installmentSchedule>
   readonly type: string
   readonly appointmentId: string
   readonly totalPlanAmount: bigint | null
@@ -72,7 +64,6 @@ export function InstallmentsTable({
   const searchParams = useSearchParams()
   const currentPage = Number(searchParams.get('page')) || 1
 
-  const [tempAmounts, setTempAmounts] = useState<Record<string, bigint>>({})
   const [selectedInstallment, setSelectedInstallment] = useState<InstallmentRow | null>(null)
   const [followUpRow, setFollowUpRow] = useState<InstallmentRow | null>(null)
   const [isPending, startTransition] = useTransition()
@@ -88,18 +79,6 @@ export function InstallmentsTable({
         {ADMIN_INSTALLMENTS.table.empty}
       </p>
     )
-  }
-
-  const handleTempAmountChange = (id: string, amount: bigint | null) => {
-    if (amount === null) {
-      setTempAmounts((prev) => {
-        const next = { ...prev }
-        delete next[id]
-        return next
-      })
-    } else {
-      setTempAmounts((prev) => ({ ...prev, [id]: amount }))
-    }
   }
 
   const handleDelete = (id: string) => {
@@ -126,7 +105,6 @@ export function InstallmentsTable({
   }
 
   // 👈 زمان نیمه‌شب به عنوان LocalTime (برای toUtcInstant)
-  const MIDNIGHT = fromClockParts({ hour: 0, minute: 0 })
 
   return (
     <>
@@ -160,7 +138,9 @@ export function InstallmentsTable({
                 <th className="px-4 py-3 font-semibold text-start">
                   {ADMIN_INSTALLMENTS.table.columns.daysRemaining}
                 </th>
-                <th className="px-4 py-3 font-semibold text-start">{ADMIN_INSTALLMENTS.debtTotal}</th>
+                <th className="px-4 py-3 font-semibold text-start">
+                  {ADMIN_INSTALLMENTS.debtTotal}
+                </th>
                 <th className="px-4 py-3 font-semibold text-start">
                   {ADMIN_INSTALLMENTS.table.columns.amount}
                 </th>
@@ -183,65 +163,16 @@ export function InstallmentsTable({
                   : '—'
                 const serviceName = row.appointment.service?.name ?? '—'
 
-                const totalInstallments = row.totalPlanCount || 1
-                const totalAmount = row.totalPlanAmount || row.amount
-                const currentTempAmount = tempAmounts[row.id]
-                // 👈 ویرایش موقتِ مبلغ: فقط تا زمانی که این قسط پرداخت نشده
-                const overrideAmount = row.paidAmount === 0n ? overrideAmountInNote(row.note) : null
-                const perInstallmentAmount =
-                  currentTempAmount !== undefined
-                    ? currentTempAmount
-                    : overrideAmount !== null
-                      ? overrideAmount
-                      : row.amount
-
-                const appointmentRows = rows.filter((r) => r.appointmentId === row.appointmentId)
-                const totalPaidForAppointment = appointmentRows.reduce(
-                  (sum, r) => sum + r.paidAmount,
-                  0n,
-                )
-
-                const remainingForAppointment = totalAmount - totalPaidForAppointment
-                const paidSoFar =
-                  totalPaidForAppointment > totalAmount ? totalAmount : totalPaidForAppointment
-
-                const safePerInstallment = perInstallmentAmount > 0n ? perInstallmentAmount : 1n
-                const paidCount = Math.min(
-                  totalInstallments,
-                  Math.floor(Number(paidSoFar) / Number(safePerInstallment)),
-                )
-
-                // 👈 محاسبه سررسید دقیق در فرانت‌اند
-                let due = new Date(row.dueAt)
-
-                // اگر این قسط هنوز پرداخت نشده، چک کن ببین تاریخ دستی (OVERRIDE) داریم یا نه.
-                // 👈 شرط باید مثل مبلغ روی خودِ قسط باشد (row.paidAmount)، نه روی کلِ نوبت:
-                // یک نوبت می‌تواند چند قسط داشته باشد و پرداختِ قسطِ اول نباید ویرایشِ موقتِ
-                // قسطِ دوم را پاک کند (مثل payments-tab و صفحه‌ی مشتری).
-                const isUnpaid = row.paidAmount === 0n
-                const overrideDate = isUnpaid ? overrideDueInNote(row.note) : null
-
-                if (overrideDate !== null) {
-                  // تاریخ جدیدی که کاربر ویرایش کرده رو نمایش بده
-                  due = toUtcInstant(asLocalDate(overrideDate), MIDNIGHT)
-                } else if (paidCount > 0 && row.intervalMonths) {
-                  // محاسبات عادی برای مرحله بعد (اگر پرداخت شده)
-                  const baseLocalDate = dateToLocalDate(row.dueAt)
-                  const nextLocalDate = addLocalMonths(
-                    baseLocalDate,
-                    paidCount * row.intervalMonths,
-                  )
-                  due = toUtcInstant(nextLocalDate, MIDNIGHT)
-                }
-
-                const today = realClock()
-                const diffDays = Math.ceil((due.getTime() - today.getTime()) / (1000 * 3600 * 24))
-
-                const displaySequence = Math.min(
-                  totalInstallments,
-                  Math.floor(Number(paidSoFar) / Number(safePerInstallment)) + 1,
-                )
-
+                const stages = row.stages
+                const stage = stages[0]
+                const totalAmount = row.totalPlanAmount ?? row.amount
+                const paidSoFar = row.paidAmount
+                const remainingForAppointment = totalAmount - paidSoFar
+                const perInstallmentAmount = stage?.amount ?? 0n
+                const totalInstallments = (stage?.index ?? 0) + stages.length
+                const displaySequence = (stage?.index ?? 0) + 1
+                const due = stage?.dueAt ?? row.dueAt
+                const diffDays = Math.ceil((due.getTime() - realClock().getTime()) / 86_400_000)
                 const progressPercent =
                   totalAmount > 0n
                     ? Math.min(100, Math.round(Number((paidSoFar * 100n) / totalAmount)))
@@ -272,7 +203,7 @@ export function InstallmentsTable({
                     <td className="px-4 py-4 text-ink-2">{doctorName}</td>
                     <td className="px-4 py-4 text-ink-2">{serviceName}</td>
                     <td className="px-4 py-4 text-ink-3 tabular-nums">
-                      {formatDate(dateToLocalDate(due), 'short')}
+                      {formatDate(stage?.day ?? dateToLocalDate(due), 'short')}
                     </td>
 
                     <td className="px-4 py-4">
@@ -309,8 +240,11 @@ export function InstallmentsTable({
                     <td className="px-4 py-4">
                       <div className="flex flex-col gap-1">
                         <span className="font-semibold text-ink-2 whitespace-nowrap text-xs">
-                          {row.type === 'CHEQUE' ? ADMIN_INSTALLMENTS.filterCheque : ADMIN_INSTALLMENTS.filterInstallment} {toPersianDigits(displaySequence)}{' '}
-                          {ADMIN_INSTALLMENTS.table.of} {toPersianDigits(totalInstallments)}
+                          {row.type === 'CHEQUE'
+                            ? ADMIN_INSTALLMENTS.filterCheque
+                            : ADMIN_INSTALLMENTS.filterInstallment}{' '}
+                          {toPersianDigits(displaySequence)} {ADMIN_INSTALLMENTS.table.of}{' '}
+                          {toPersianDigits(totalInstallments)}
                         </span>
                       </div>
                     </td>
@@ -328,7 +262,8 @@ export function InstallmentsTable({
                           />
                         </div>
                         <span className="text-[10px] text-ink-3">
-                          {ADMIN_INSTALLMENTS.table.paidPercent} {toPersianDigits(progressPercent)}{ADMIN_INSTALLMENTS.percentSign}
+                          {ADMIN_INSTALLMENTS.table.paidPercent} {toPersianDigits(progressPercent)}
+                          {ADMIN_INSTALLMENTS.percentSign}
                         </span>
                       </div>
                     </td>
@@ -368,10 +303,11 @@ export function InstallmentsTable({
                               customerName={customerName}
                               remainingAmount={remainingForAppointment}
                               sequence={row.sequence}
-                              currentDueDate={dateToLocalDate(due)}
+                              currentDueDate={stage?.day ?? dateToLocalDate(due)}
                               currentAmount={perInstallmentAmount}
                               panel={panel}
-                              onTempAmountChange={handleTempAmountChange}
+                              stages={stages}
+                              expectedPaid={String(row.paidAmount)}
                             />
 
                             <button
@@ -406,27 +342,14 @@ export function InstallmentsTable({
           installmentId={selectedInstallment.id}
           panel={panel}
           customerName={`${selectedInstallment.appointment.customer?.firstName || ''} ${selectedInstallment.appointment.customer?.lastName || ''}`.trim()}
-          amountDue={(() => {
-            const appointmentRows = rows.filter(
-              (r) => r.appointmentId === selectedInstallment.appointmentId,
-            )
-            const totalPaid = appointmentRows.reduce((sum, r) => sum + r.paidAmount, 0n)
-            const totalAmount = selectedInstallment.totalPlanAmount || selectedInstallment.amount
-            const remaining = totalAmount - totalPaid
-            return selectedInstallment.amount > remaining ? remaining : selectedInstallment.amount
-          })()}
-          maxTotalRemaining={(() => {
-            const appointmentRows = rows.filter(
-              (r) => r.appointmentId === selectedInstallment.appointmentId,
-            )
-            const totalPaid = appointmentRows.reduce((sum, r) => sum + r.paidAmount, 0n)
-            const totalAmount = selectedInstallment.totalPlanAmount || selectedInstallment.amount
-            return totalAmount - totalPaid
-          })()}
+          amountDue={selectedInstallment.stages[0]?.amount ?? 0n}
+          maxTotalRemaining={
+            (selectedInstallment.totalPlanAmount ?? selectedInstallment.amount) -
+            selectedInstallment.paidAmount
+          }
+          stageIndex={selectedInstallment.stages[0]?.index}
+          expectedPaid={String(selectedInstallment.paidAmount)}
           onSuccess={() => {
-            if (selectedInstallment) {
-              handleTempAmountChange(selectedInstallment.id, null)
-            }
             setSelectedInstallment(null)
           }}
         />

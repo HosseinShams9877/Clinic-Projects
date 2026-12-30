@@ -1,3 +1,6 @@
+import { asLocalDate, asLocalTime, toUtcInstant } from '@/core/localization'
+import { deleteInstallmentAction, recordInstallmentPaymentAction } from '@/app/_debts/actions'
+import { installmentSchedule } from '@/modules/payments'
 /**
  * ویرایش موقتِ یک مرحله از قسط — سمتِ Server Action.
  *
@@ -171,7 +174,7 @@ async function seedPlan(): Promise<string> {
 }
 
 describe('updateInstallmentAction — ویرایش موقت در note نوشته می‌شود', () => {
-  it('writes both override tokens and leaves the anchored columns untouched', async () => {
+  it('stores the current override and leaves the anchored columns untouched', async () => {
     const planId = await seedPlan()
     const before = await unscoped.installment.findUniqueOrThrow({ where: { id: planId } })
 
@@ -185,9 +188,7 @@ describe('updateInstallmentAction — ویرایش موقت در note نوشته
     // سررسید و مبلغِ anchored دست‌نخورده می‌مانند؛ فقط note عوض می‌شود.
     expect(after.dueAt).toEqual(before.dueAt)
     expect(after.amount).toBe(PER_STAGE)
-    expect(after.note).toBe(
-      'OVERRIDE:1405-08-18 OVERRIDE_AMOUNT:2500000 یادداشت ریسپشن',
-    )
+    expect(installmentSchedule(after)[0]).toMatchObject({day:'1405-08-18',amount:2_500_000n})
   })
 
   it('replaces the previous override instead of stacking a second one', async () => {
@@ -203,9 +204,7 @@ describe('updateInstallmentAction — ویرایش موقت در note نوشته
     })
 
     const after = await unscoped.installment.findUniqueOrThrow({ where: { id: planId } })
-    expect(after.note).toBe('OVERRIDE:1405-09-02 OVERRIDE_AMOUNT:1800000 یادداشت ریسپشن')
-    expect(after.note!.match(/OVERRIDE:/g)).toHaveLength(1)
-    expect(after.note!.match(/OVERRIDE_AMOUNT:/g)).toHaveLength(1)
+    expect(installmentSchedule(after)[0]).toMatchObject({day:'1405-09-02',amount:1_800_000n})
   })
 
   it('keeps the note readable for the display paths', async () => {
@@ -218,8 +217,7 @@ describe('updateInstallmentAction — ویرایش موقت در note نوشته
 
     const after = await unscoped.installment.findUniqueOrThrow({ where: { id: planId } })
     // خوانندگانِ جدول‌ها: توکنِ تاریخِ جلالی و توکنِ مبلغ.
-    expect(after.note!.match(/OVERRIDE:(\d{4}-\d{2}-\d{2})/)?.[1]).toBe('1405-08-18')
-    expect(after.note!.match(/OVERRIDE_AMOUNT:(\d+)/)?.[1]).toBe('2500000')
+    expect(installmentSchedule(after)[0]).toMatchObject({day:'1405-08-18',amount:2_500_000n})
     // بقیه‌ی note سر جایش است.
     expect(after.note).toContain('یادداشت ریسپشن')
   })
@@ -258,4 +256,24 @@ describe('«بازتعریف کل بدهی» — ویرایش موقت به طر
     // طرح جدید از مبلغِ استانداردِ هر مرحله استفاده می‌کند، نه از مبلغ موقت.
     expect(next!.amount).toBe(PLAN_TOTAL / 4n)
   })
+})
+
+
+it('collects the edited stage and keeps paid receipts and the next anchored due date', async () => {
+  const id = await seedPlan()
+  const dueAt = toUtcInstant(asLocalDate('1405-07-03'), asLocalTime('00:00'))
+  await unscoped.installment.update({where:{id},data:{dueAt,amount:5_000_000n,totalPlanAmount:20_000_000n,totalPlanCount:4,intervalMonths:2}})
+  expect(await updateInstallmentAction('admin',id,{
+    newDueDate:'1405-07-05',newAmount:'12000000',stageIndex:0,expectedPaid:'0',
+  })).toEqual({ok:true})
+  const input = {method:'CASH',receiveDate:'1405-07-05',receiveTime:'10:00',stageIndex:0,expectedPaid:'0'}
+  expect(await recordInstallmentPaymentAction('admin',id,{...input,amount:'12000000'})).toEqual({ok:true})
+  expect(await recordInstallmentPaymentAction('admin',id,{...input,amount:'12000000'})).toMatchObject({ok:false})
+  const after = await unscoped.installment.findUniqueOrThrow({where:{id},include:{payments:true}})
+  expect(after.payments.map(row=>row.amount)).toEqual([12_000_000n])
+  expect(installmentSchedule(after).map(({day,amount})=>[day,amount])).toEqual([
+    ['1405-09-03',5_000_000n],['1405-11-03',3_000_000n],
+  ])
+  expect(await deleteInstallmentAction('admin', id)).toEqual({ok:true})
+  expect(await unscoped.payment.count({where:{installmentId:id}})).toBe(1)
 })

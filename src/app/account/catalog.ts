@@ -73,6 +73,9 @@ export const ACCOUNT_CARE = {
 
 /** «پرداخت‌های من» — the payments page's own KPI copy. */
 export const ACCOUNT_PAYMENTS = {
+  scheduleTitle: 'سررسیدهای پرداخت',
+  chequeTitle: 'چک',
+  installmentTitle: 'قسط',
   lead: 'سوابق بیعانه‌ها، تسویه‌ها و مانده حساب',
   totalPaid: 'مجموع پرداخت‌ها',
   balance: 'مانده پرداخت',

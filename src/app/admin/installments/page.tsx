@@ -2,11 +2,11 @@ import type { Metadata } from 'next'
 import { prisma, runInTenantReadScope } from '@/core/db'
 import { requireFeature } from '@/app/_shell/feature-session'
 import { can } from '@/modules/roles-permissions'
-import { listInstallments } from '@/modules/payments'
+import { listInstallments, installmentSchedule } from '@/modules/payments'
+import { readDebtSettings } from '@/modules/debts'
+import { FinanceTabs } from '@/app/_payments/finance-tabs'
 import { ADMIN_INSTALLMENTS } from '@/app/catalog'
 import { InstallmentsTable } from '@/app/_payments/installments-table'
-import { effectiveAmount, effectiveDueInstant } from '@/app/_payments/installment-overrides'
-import { fromClockParts } from '@/core/localization'
 import { Icon } from '@/core/components/icons'
 import { formatMoney, formatNumber } from '@/core/localization'
 import { realClock } from '@/core/lib/clock'
@@ -17,7 +17,6 @@ export const metadata: Metadata = { title: ADMIN_INSTALLMENTS.title }
 export const dynamic = 'force-dynamic'
 
 // 👈 زمان نیمه‌شب به عنوان LocalTime — همان مقداری که جدول سمت کلاینت استفاده می‌کند
-const MIDNIGHT = fromClockParts({ hour: 0, minute: 0 })
 
 export default async function AdminInstallmentsPage({
   searchParams,
@@ -33,14 +32,20 @@ export default async function AdminInstallmentsPage({
   const bucket = typeof params.bucket === 'string' ? params.bucket : ''
   const type = typeof params.type === 'string' ? params.type : 'ALL'
 
-  const allRows = await runInTenantReadScope(session.permissions, prisma(), async (tx) => {
-    return await listInstallments(
-      tx,
-      session.tenantId,
-      session.panel === 'doctor' ? session.permissions.userId : undefined,
-      session.permissions.clinicId,
-    )
-  })
+  const allRows = await runInTenantReadScope(
+    session.permissions,
+    prisma(),
+    async (tx) => {
+      const allRows = await listInstallments(
+        tx,
+        session.tenantId,
+        session.panel === 'doctor' ? session.permissions.userId : undefined,
+        session.permissions.clinicId,
+      )
+      const { utcOffsetMinutes } = await readDebtSettings(tx, session.tenantId)
+      return allRows.map(({ note, payments: _payments, ...row }) => ({...row, stages:installmentSchedule({...row,note}, utcOffsetMinutes)}))
+    },
+  )
 
   const today = realClock()
   const todayTime = today.getTime()
@@ -73,12 +78,7 @@ export default async function AdminInstallmentsPage({
 
     if (bucket) {
       // 👈 سررسیدِ مؤثر: تاریخ موقت وقتی قسط هنوز پرداخت نشده — مثل جدول
-      const dueTime = effectiveDueInstant(
-        row.note,
-        row.paidAmount,
-        new Date(row.dueAt),
-        MIDNIGHT,
-      ).getTime()
+      const dueTime = (row.stages[0]?.dueAt ?? row.dueAt).getTime()
       const diffDays = Math.ceil((dueTime - todayTime) / (1000 * 3600 * 24))
 
       if (bucket === 'today' && diffDays !== 0) return false
@@ -90,28 +90,18 @@ export default async function AdminInstallmentsPage({
     return true
   })
 
-  // 👈 فقط مبلغ باقی‌مانده هر قسط رو جمع می‌زنیم، با احترام به مبلغِ موقت
   const totalAmount = rows.reduce(
-    (sum, r) => sum + (effectiveAmount(r.note, r.paidAmount, r.amount) - r.paidAmount),
+    (sum, row) => sum + (row.totalPlanAmount ?? row.amount) - row.paidAmount,
     0n,
   )
-  // 👈 شمارش‌ها هم از سررسیدِ مؤثر استفاده می‌کنند تا با جدول و با دسته‌ها یکی باشند
-  const todayCount = rows.filter(
-    (r) =>
-      Math.ceil(
-        (effectiveDueInstant(r.note, r.paidAmount, new Date(r.dueAt), MIDNIGHT).getTime() -
-          todayTime) /
-          (1000 * 3600 * 24),
-      ) === 0,
-  ).length
-  const tomorrowCount = rows.filter(
-    (r) =>
-      Math.ceil(
-        (effectiveDueInstant(r.note, r.paidAmount, new Date(r.dueAt), MIDNIGHT).getTime() -
-          todayTime) /
-          (1000 * 3600 * 24),
-      ) === 1,
-  ).length
+  const dueInDays = (row: (typeof rows)[number]) =>
+    Math.ceil(
+      ((row.stages[0]?.dueAt ?? row.dueAt).getTime() - todayTime) /
+        86_400_000,
+    )
+  const todayCount = rows.filter((row) => dueInDays(row) === 0).length
+  const tomorrowCount = rows.filter((row) => dueInDays(row) === 1).length
+  const weekCount = rows.filter((row) => dueInDays(row) >= 0 && dueInDays(row) <= 7).length
 
   const uniqueDoctorsMap = new Map()
   allRows.forEach((r) => {
@@ -127,7 +117,7 @@ export default async function AdminInstallmentsPage({
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-bold text-ink">{ADMIN_INSTALLMENTS.heading}</h1>
+        <FinanceTabs session={session} active="installments" />
         <p className="text-sm text-ink-2">{ADMIN_INSTALLMENTS.subtitle}</p>
       </div>
 
@@ -165,7 +155,9 @@ export default async function AdminInstallmentsPage({
           </span>
           <span className="flex flex-col items-end">
             <span className="text-xs text-ink-3">{ADMIN_INSTALLMENTS.kpi.next7Days}</span>
-            <span className="mt-1 text-lg font-bold text-ink tabular-nums">{formatNumber(3)}</span>
+            <span className="mt-1 text-lg font-bold text-ink tabular-nums">
+              {formatNumber(weekCount)}
+            </span>
           </span>
         </div>
         <div className="flex flex-row-reverse items-center justify-between rounded-xl border border-line bg-surface px-4 py-4">

@@ -10,7 +10,7 @@ import type { IconName } from '@/core/components/icons'
 import { InstallmentPaymentDialog } from '@/app/admin/installments/_components/InstallmentPaymentDialog'
 import { PaymentDialog } from '@/app/admin/debts/_components/PaymentDialog'
 import { EditInstallmentDialog } from '@/app/_payments/EditInstallmentDialog'
-import { overrideAmountInNote } from '@/app/_payments/installment-overrides'
+import type { installmentSchedule } from '@/modules/payments'
 
 const PAYMENT_KIND_LABELS: Record<string, string> = {
   PAYMENT: 'پرداخت',
@@ -45,6 +45,7 @@ export type InstallmentRow = {
   paidAt: Date | null
   paymentMethod: string | null
   totalPlanAmount?: bigint | null
+  stages: ReturnType<typeof installmentSchedule>
 }
 
 export type PaymentRow = {
@@ -108,7 +109,7 @@ export function PaymentsTab({
   const [activeSubTab, setActiveSubTab] = useState<'schedule' | 'open'>('schedule')
   const [isHistoryOpen, setIsHistoryOpen] = useState(true)
 
-  const [paymentDialogData, setPaymentDialogData] = useState<{ isOpen: boolean; installmentId: string; amount: bigint; customerName: string; maxTotal: bigint } | null>(null)
+  const [paymentDialogData, setPaymentDialogData] = useState<{ isOpen: boolean; installmentId: string; amount: bigint; customerName: string; maxTotal: bigint; stageIndex?: number; expectedPaid?: string } | null>(null)
   // 👈 پرداختِ بدهیِ عادی (غیرقسطی) همین‌جا روی صفحه — بدون هدایت به صفحه‌ی بدهی‌ها
   const [debtPayment, setDebtPayment] = useState<{
     isOpen: boolean
@@ -117,7 +118,6 @@ export function PaymentsTab({
     totalAmount: bigint
     remaining: bigint
   } | null>(null)
-  const [tempAmounts, setTempAmounts] = useState<Record<string, bigint>>({})
 
   const activeInstallments = installments.filter(
     (inst) => inst.paidAmount < (inst.totalPlanAmount ?? inst.amount)
@@ -136,17 +136,6 @@ export function PaymentsTab({
   const paidCount = installments.filter(i => i.status === 'PAID').length
   const recentPayments = payments.slice(0, 20)
 
-  const handleTempAmountChange = (id: string, amount: bigint | null) => {
-    if (amount === null) {
-      setTempAmounts(prev => {
-        const next = { ...prev }
-        delete next[id]
-        return next
-      })
-    } else {
-      setTempAmounts(prev => ({ ...prev, [id]: amount }))
-    }
-  }
 
   return (
     <div className="flex w-full flex-col gap-5 sm:gap-6">
@@ -227,22 +216,13 @@ export function PaymentsTab({
                       {activeInstallments.map((inst) => {
                         const planAmount = inst.totalPlanAmount ?? inst.amount
                         const remaining = planAmount - inst.paidAmount
-                        const currentTempAmount = tempAmounts[inst.id]
-                        // 👈 ویرایش موقتِ مبلغ: فقط تا زمانی که این قسط پرداخت نشده
-                        const overrideAmount =
-                          inst.paidAmount === 0n ? overrideAmountInNote(inst.note) : null
-                        const perInstallmentAmount =
-                          currentTempAmount !== undefined
-                            ? currentTempAmount
-                            : overrideAmount !== null
-                              ? overrideAmount
-                              : inst.amount
+                        const perInstallmentAmount = inst.amount
                         const typeLabel = inst.type === 'CHEQUE' ? 'چک' : 'قسط'
 
                         return (
                           <tr key={inst.id} className={cx('border-b border-line last:border-b-0', inst.status === 'OVERDUE' && 'bg-danger-bg/20', inst.status === 'PARTIAL' && 'bg-warn-bg/20')}>
                             <td className="whitespace-nowrap px-3 py-2.5 font-semibold text-ink sm:px-4">{typeLabel} {toPersianDigits(inst.sequence)}</td>
-                            <td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-ink-2 sm:px-4">{formatDate(dateToLocalDate(inst.dueAt), 'short')}</td>
+                            <td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-ink-2 sm:px-4">{formatDate(inst.stages[0]?.day ?? dateToLocalDate(inst.dueAt), 'short')}</td>
                             <td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-ink-2 sm:px-4">
                               {remaining > 0n ? <span className="font-semibold text-warn">مانده: {formatMoney(remaining)}</span> : <span className="font-semibold text-ok">تسویه شده</span>}
                             </td>
@@ -251,8 +231,8 @@ export function PaymentsTab({
                             <td className="whitespace-nowrap px-3 py-2.5 text-center sm:px-4">
                               {mayPay ? (
                                 <div className="flex items-center justify-center gap-1.5">
-                                  <button onClick={() => setPaymentDialogData({ isOpen: true, installmentId: inst.id, amount: perInstallmentAmount, customerName, maxTotal: totalRemaining })} className="inline-flex items-center gap-1 rounded-md bg-brand px-2.5 py-1.5 text-xs font-semibold text-ink-inverse hover:opacity-90 transition-opacity shadow-sm">ثبت پرداخت</button>
-                                  <EditInstallmentDialog installmentId={inst.id} appointmentId={inst.appointmentId} customerId={customerId} customerName={customerName} remainingAmount={remaining} sequence={inst.sequence} currentDueDate={dateToLocalDate(inst.dueAt)} currentAmount={perInstallmentAmount} panel={panel} onTempAmountChange={handleTempAmountChange} />
+                                  <button onClick={() => setPaymentDialogData({ isOpen: true, installmentId: inst.id, amount: perInstallmentAmount, customerName, maxTotal: remaining, stageIndex: inst.stages[0]?.index, expectedPaid: String(inst.paidAmount) })} className="inline-flex items-center gap-1 rounded-md bg-brand px-2.5 py-1.5 text-xs font-semibold text-ink-inverse hover:opacity-90 transition-opacity shadow-sm">ثبت پرداخت</button>
+                                  <EditInstallmentDialog installmentId={inst.id} appointmentId={inst.appointmentId} customerId={customerId} customerName={customerName} remainingAmount={remaining} sequence={inst.sequence} currentDueDate={inst.stages[0]?.day ?? dateToLocalDate(inst.dueAt)} currentAmount={perInstallmentAmount} panel={panel} stages={inst.stages} expectedPaid={String(inst.paidAmount)} />
                                 </div>
                               ) : (
                                 <span className="text-xs text-ink-3">—</span>
@@ -394,7 +374,9 @@ export function PaymentsTab({
           customerName={paymentDialogData.customerName} 
           amountDue={paymentDialogData.amount}
           maxTotalRemaining={paymentDialogData.maxTotal} 
-          panel={panel} 
+          panel={panel}
+          stageIndex={paymentDialogData.stageIndex}
+          expectedPaid={paymentDialogData.expectedPaid}
           onSuccess={() => {
             setPaymentDialogData(null)
             router.refresh()

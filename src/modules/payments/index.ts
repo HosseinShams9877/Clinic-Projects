@@ -58,3 +58,6 @@ export {
 } from './validation/record-payment'
 
 export { paymentsThisMonth } from './lib/aggregate'
+
+export { advanceInstallmentSchedule, editInstallmentStage, installmentSchedule, stripScheduleState } from './lib/schedule'
+export type { PlanRecord } from './lib/schedule'

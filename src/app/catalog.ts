@@ -37,6 +37,26 @@ export const PANEL_SCOPE = {
   account: 'نوبت‌های خود، دوره‌های درمان، پرداخت‌ها و پرونده خودتان.',
 } as const satisfies Record<string, string>
 
+export const navFinance = {
+  title: 'حسابداری',
+  receivable: 'حساب‌های دریافتنی',
+  follow: 'پیگیری مطالبات',
+  payables: 'حساب‌های پرداختنی',
+  expenses: 'هزینه‌ها و حقوق',
+  reports: 'گزارش‌های مالی',
+  appointmentPlans: 'اقساط و چک‌های پرونده',
+  documents: 'اسناد مستقل و وام‌ها',
+  document: 'سند',
+  documentType: 'نوع سند',
+  standard: 'عادی',
+  due: 'سررسید',
+  method: 'روش',
+  amount: 'مبلغ',
+  paid: 'تسویه',
+  receipts: 'دریافت‌ها و گزارش مالی',
+  profit: 'سود و زیان',
+} as const
+
 export const NAV_GROUPS = {
   finance: 'حسابداری',
   outreach: 'ارتباط با مشتریان',

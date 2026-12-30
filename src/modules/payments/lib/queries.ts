@@ -115,7 +115,7 @@ export async function listInstallments(tx: TransactionClient, tenantId: string, 
 
   // 👈 فیلتر کردن: فقط رکوردهایی که هنوز بدهی‌شون بازه (paidAmount < totalPlanAmount)
   return rows.filter((row) => {
-    const totalAmount = row.totalPlanAmount || row.amount
+    const totalAmount = row.totalPlanAmount ?? row.amount
     return row.paidAmount < totalAmount
   })
 }
