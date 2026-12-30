@@ -49,7 +49,11 @@ export interface BlockDialogProps {
   readonly durationMinutes: number
 }
 
+import {useRight} from '@/app/_shell/staff-rights'
 export function BlockDialog(props: BlockDialogProps) {
+  return useRight('manage_appointments')?<BlockControl {...props}/>:null
+}
+function BlockControl(props:BlockDialogProps) {
   const [open, setOpen] = useState(false)
   const [reason, setReason] = useState('')
   const [result, setResult] = useState<ActionResult | null>(null)

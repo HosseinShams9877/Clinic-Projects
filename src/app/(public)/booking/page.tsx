@@ -15,7 +15,7 @@
  * to step 2, and the page's own read is only the catalogue.
  */
 
-import { prisma, runInTenantScope } from '@/core/db'
+import { prisma, runInTenantReadScope } from '@/core/db'
 import { realClock } from '@/core/lib/clock'
 import { resolveTenantId } from '@/app/_shell/tenant'
 import { todayLocalDate } from '@/core/localization'
@@ -65,7 +65,7 @@ export default async function BookingPage() {
 async function readBooking(tenantId: TenantId): Promise<{
   services: readonly PublicService[]
 }> {
-  return runInTenantScope(
+  return runInTenantReadScope(
     { tenantId, clinicId: null, role: 'public', userId: 'public' },
     prisma(),
     async (tx) => {

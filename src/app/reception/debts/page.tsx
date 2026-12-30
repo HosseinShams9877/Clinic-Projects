@@ -9,7 +9,8 @@ import { loadDoctorNamesByUserId } from '@/app/_customers/page-data'
 import { clinicDebts, readDebtSettings } from '@/modules/debts'
 import { paymentsThisMonth } from '@/modules/payments'
 import { Pagination, paginate, pageFromParam } from '@/app/_components/Pagination'
-import { requireStaffPanel } from '@/app/_shell/session'
+import {requireFeature} from '@/app/_shell/feature-session'
+import {can} from '@/modules/roles-permissions'
 
 import { DebtsKpi } from '@/app/admin/debts/_components/DebtsKpi'
 import { BucketChips } from '@/app/admin/debts/_components/BucketChips'
@@ -20,7 +21,7 @@ export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: DEBTS_PAGE.reception.title }
 
 export default async function ReceptionDebtsPage({ searchParams }: { searchParams: any }) {
-  const session = await requireStaffPanel('reception')
+  const session = await requireFeature('debts')
   const params = await searchParams
   
   const query = asString(params.q)
@@ -139,7 +140,7 @@ export default async function ReceptionDebtsPage({ searchParams }: { searchParam
       {/* 👈 ارسال ردیف‌های دارای فیلد type */}
       <DebtsTable
         rows={slice as any}
-        showActions
+        showActions={can(session.permissions,'record_payment')||can(session.permissions,'follow_up_debt')} allowPayment={can(session.permissions,'record_payment')} allowFollow={can(session.permissions,'follow_up_debt')}
         followUpsMap={{}}
         panel="reception"
         today={today}

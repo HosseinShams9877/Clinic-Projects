@@ -45,7 +45,7 @@ import {
 import { RowActions } from '@/app/_appointments/row-actions'
 import { ViewTabs } from '@/app/_appointments/view-tabs'
 import { WeekGrid } from '@/app/_appointments/week-grid'
-import { requireStaffPanel } from '@/app/_shell/session'
+import {requireFeature} from '@/app/_shell/feature-session'
 import { FullscreenWrapper } from '@/app/_appointments/fullscreen-wrapper'
 
 export const metadata: Metadata = { title: APPOINTMENTS_PAGE.reception.title }
@@ -59,7 +59,7 @@ export default async function ReceptionAppointmentsPage({
 }: {
   readonly searchParams: PageSearchParams
 }) {
-  const session = await requireStaffPanel('reception')
+  const session = await requireFeature('appointments')
   const params = await searchParams
   const view = viewFromParam(params.view)
   const localDate = dateFromParam(params.day)

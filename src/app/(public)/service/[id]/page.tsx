@@ -10,7 +10,7 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
-import { prisma, runInTenantScope } from '@/core/db'
+import { prisma, runInTenantReadScope } from '@/core/db'
 import { resolveTenantId } from '@/app/_shell/tenant'
 import type { TenantId } from '@/core/types'
 import { Icon } from '@/core/components/icons'
@@ -153,13 +153,13 @@ function PairPane({ label, path }: { readonly label: string; readonly path: stri
 }
 
 async function readService(tenantId: TenantId, serviceId: string): Promise<PublicService | null> {
-  return runInTenantScope({ tenantId, clinicId: null, role: 'public', userId: 'public' }, prisma(), (tx) =>
+  return runInTenantReadScope({ tenantId, clinicId: null, role: 'public', userId: 'public' }, prisma(), (tx) =>
     publicService(tx, tenantId, serviceId),
   )
 }
 
 async function readGallery(tenantId: TenantId): Promise<readonly PublicBeforeAfter[]> {
-  return runInTenantScope({ tenantId, clinicId: null, role: 'public', userId: 'public' }, prisma(), (tx) =>
+  return runInTenantReadScope({ tenantId, clinicId: null, role: 'public', userId: 'public' }, prisma(), (tx) =>
     publicServiceBeforeAfter(tx, tenantId),
   )
 }

@@ -30,7 +30,7 @@ import { CUSTOMERS_PAGE } from '@/app/catalog'
 import { loadCustomersList } from '@/app/_customers/page-data'
 import { CustomerSearchForm, CUSTOMER_QUERY_PARAM } from '@/app/_customers/customers-search'
 import { Pagination, paginate, pageFromParam } from '@/app/_components/Pagination'
-import { requireStaffPanel } from '@/app/_shell/session'
+import {requireFeature} from '@/app/_shell/feature-session'
 
 import { AddCustomerDialog } from './_components/AddCustomerDialog'
 import { ExportButton } from './_components/ExportButton'
@@ -57,7 +57,7 @@ export default async function ReceptionCustomersPage({
 }: {
   readonly searchParams: PageSearchParams
 }) {
-  const session = await requireStaffPanel('reception')
+  const session = await requireFeature('customers')
   const params = await searchParams
   const query = asString(params[CUSTOMER_QUERY_PARAM])
   const group = groupFromParam(params[GROUP_PARAM])

@@ -1,3 +1,4 @@
+import {can} from '@/modules/roles-permissions'
 // src/app/doctor/page.tsx
 
 /**
@@ -40,15 +41,15 @@ export default async function DoctorHomePage({ searchParams }: { readonly search
 
   const data = await runInTenantReadScope(session.permissions, prisma(), async (tx) => {
     const [rows, options, settings, cycles] = await Promise.all([
-      doctorDay({
+      can(session.permissions,'view_own_schedule')?doctorDay({
         tx,
         tenantId: session.tenantId,
         doctorId: session.permissions.userId,
         localDate,
-      }),
-      loadPopupOptions({ tx, ctx: session.permissions }),
+      }):[],
+      can(session.permissions,'manage_appointments')?loadPopupOptions({tx,ctx:session.permissions}):{customers:[],services:[]},
       readBookingSettings(tx, session.tenantId),
-      doctorCycles({ tx, ctx: session.permissions }),
+      can(session.permissions,'view_own_cycles')?doctorCycles({ tx, ctx: session.permissions }):[],
     ])
     return { rows, options, settings, cycles }
   })
@@ -66,7 +67,7 @@ export default async function DoctorHomePage({ searchParams }: { readonly search
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-bold text-ink">{PANEL_HOMES.doctor}</h1>
-          {!(await restricted(session)).includes('inventory')&&<a href="/doctor/operations/inventory" className="text-sm text-brand">{shortcuts.doctor}</a>}
+          {can(session.permissions,'view_own_schedule')&&!(await restricted(session)).includes('inventory')&&<a href="/doctor/operations/inventory" className="text-sm text-brand">{shortcuts.doctor}</a>}
           <p className="text-sm text-ink-2">{APPOINTMENTS_PAGE.doctor.lead}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

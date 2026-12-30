@@ -10,7 +10,7 @@ import { clinicDebts, readDebtSettings } from '@/modules/debts'
 import { listServices } from '@/modules/services'
 import { paymentsThisMonth } from '@/modules/payments'
 import { Pagination, paginate, pageFromParam } from '@/app/_components/Pagination'
-import { requireStaffPanel } from '@/app/_shell/session'
+import {requireFeature} from '@/app/_shell/feature-session'
 
 import { DebtsKpi } from './_components/DebtsKpi'
 import { BucketChips } from './_components/BucketChips'
@@ -36,7 +36,7 @@ const DEBT_COLUMNS = [
 ] as const
 
 export default async function AdminDebtsPage({ searchParams }: { searchParams: any }) {
-  const session = await requireStaffPanel('admin')
+  const session = await requireFeature('debts')
   const params = await searchParams
   
   const query = asString(params.q)

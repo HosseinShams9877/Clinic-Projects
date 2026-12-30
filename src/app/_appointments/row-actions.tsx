@@ -49,6 +49,7 @@ export interface RowActionsProps {
   readonly edit?: RowEditContext
 }
 
+import {useRight} from '@/app/_shell/staff-rights'
 export function RowActions({
   appointmentId,
   customerId,
@@ -62,6 +63,9 @@ export function RowActions({
   edit,
 }: RowActionsProps) {
   const router = useRouter()
+  const manage=useRight('manage_appointments')
+  const result=useRight('record_appointment_result')
+  const own=useRight('view_own_schedule')
   const [pending, startTransition] = useTransition()
   const [message, setMessage] = useState<string | null>(null)
   const [confirmingCancel, setConfirmingCancel] = useState(false)
@@ -93,7 +97,8 @@ export function RowActions({
   }
 
   // 🛑 شرط ویژه پنل دکتر: فقط دکمه تایید
-  if (panel === 'doctor') {
+  if (panel === 'doctor'&&!manage&&!result) {
+    if(!own)return null
     const canApprove = !isSlotBlock && !isDoctorApproved && status !== AppointmentStatus.Cancelled
     
     if (!canApprove) return null
@@ -114,21 +119,21 @@ export function RowActions({
   }
 
   // 🟢 برای ادمین و منشی
-  const canArriveAsBooking =
+  const canArriveAsBooking = result&&
     !isSlotBlock && canTransition(status as AppointmentStatus, AppointmentStatus.Arrived)
   // The relation is the whole answer here: `ARRIVED → COMPLETED` is the desk's result,
   // and `RESULT_NOT_RECORDED → COMPLETED` is the alarm's own close — the arrival was
   // recorded and the result was not, so the row offers the result dialog rather than
   // asking the desk to re-mark an arrival it already recorded. `BOOKED` completes only
   // as a slot block, and `!isSlotBlock` keeps that case on the block's own button.
-  const canCompleteAsBooking =
+  const canCompleteAsBooking = result&&
     !isSlotBlock && canTransition(status as AppointmentStatus, AppointmentStatus.Completed)
-  const canNoShow =
+  const canNoShow = result&&
     !isSlotBlock && canTransition(status as AppointmentStatus, AppointmentStatus.NoShow)
-  const canCancel = canTransition(status as AppointmentStatus, AppointmentStatus.Cancelled)
-  const canCloseBlock =
+  const canCancel = manage&&canTransition(status as AppointmentStatus, AppointmentStatus.Cancelled)
+  const canCloseBlock = result&&
     isSlotBlock && canTransition(status as AppointmentStatus, AppointmentStatus.Completed)
-  const canEdit =
+  const canEdit =manage&&
     edit !== undefined &&
     !edit.isSlotBlock &&
     edit.serviceId !== null &&

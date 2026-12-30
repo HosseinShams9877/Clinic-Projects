@@ -1,7 +1,15 @@
 'use client'
 
 import { useState, useTransition } from 'react'
-import { formatDate, dateToLocalDate, toPersianDigits, addLocalMonths, toUtcInstant, fromClockParts, asLocalDate } from '@/core/localization'
+import {
+  formatDate,
+  dateToLocalDate,
+  toPersianDigits,
+  addLocalMonths,
+  toUtcInstant,
+  fromClockParts,
+  asLocalDate,
+} from '@/core/localization'
 import { realClock } from '@/core/lib/clock'
 import { ADMIN_INSTALLMENTS } from '@/app/catalog'
 import { Icon } from '@/core/components/icons'
@@ -17,7 +25,7 @@ import { FollowUpDialog as ReceptionFollowUpDialog } from '@/app/reception/debts
 
 function formatToman(value: bigint | number | string) {
   const str = value.toString().replace(/[^\d]/g, '')
-  if (!str) return '۰'
+  if (!str) return toPersianDigits('0')
   const toman = Math.floor(Number(str) / 10)
   const withCommas = toman.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',')
   return toPersianDigits(withCommas)
@@ -36,7 +44,12 @@ interface InstallmentRow {
   readonly totalPlanCount: number | null
   readonly intervalMonths: number | null
   readonly appointment: {
-    readonly customer: { readonly id?: string; readonly firstName: string; readonly lastName: string | null; readonly mobile: string } | null
+    readonly customer: {
+      readonly id?: string
+      readonly firstName: string
+      readonly lastName: string | null
+      readonly mobile: string
+    } | null
     readonly doctor: { readonly firstName: string; readonly lastName: string | null } | null
     readonly service: { readonly name: string } | null
   }
@@ -44,11 +57,15 @@ interface InstallmentRow {
 
 const PAGE_SIZE = 10
 
-export function InstallmentsTable({ 
-  rows, 
-  panel = 'admin' 
-}: { 
+export function InstallmentsTable({
+  rows,
+  allowPayment = true,
+  allowFollow = true,
+  panel = 'admin',
+}: {
   readonly rows: ReadonlyArray<InstallmentRow>
+  readonly allowPayment?: boolean
+  readonly allowFollow?: boolean
   readonly panel?: 'admin' | 'reception' | 'doctor'
 }) {
   const router = useRouter()
@@ -66,23 +83,27 @@ export function InstallmentsTable({
   const paginatedRows = rows.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
 
   if (rows.length === 0) {
-    return <p className="rounded-lg border border-line bg-surface px-4 py-8 text-center text-sm text-ink-3">{ADMIN_INSTALLMENTS.table.empty}</p>
+    return (
+      <p className="rounded-lg border border-line bg-surface px-4 py-8 text-center text-sm text-ink-3">
+        {ADMIN_INSTALLMENTS.table.empty}
+      </p>
+    )
   }
 
   const handleTempAmountChange = (id: string, amount: bigint | null) => {
     if (amount === null) {
-      setTempAmounts(prev => {
+      setTempAmounts((prev) => {
         const next = { ...prev }
         delete next[id]
         return next
       })
     } else {
-      setTempAmounts(prev => ({ ...prev, [id]: amount }))
+      setTempAmounts((prev) => ({ ...prev, [id]: amount }))
     }
   }
 
   const handleDelete = (id: string) => {
-    if (!confirm('آیا از حذف این قسط مطمئن هستید؟')) return
+    if (!confirm(ADMIN_INSTALLMENTS.confirmRemoval)) return
     startTransition(async () => {
       const res = await deleteInstallmentAction(panel, id)
       if (res.ok) {
@@ -111,37 +132,57 @@ export function InstallmentsTable({
     <>
       <section className="flex flex-col rounded-xl border border-line bg-surface">
         <div className="flex items-center justify-between border-b border-line px-4 py-4">
-           <div className="flex items-center gap-2 font-bold text-ink">
-              <Icon name="invoice" size="card" />
-              {ADMIN_INSTALLMENTS.table.title}
-           </div>
-           <span className="rounded-pill bg-surface-2 px-3 py-1 text-xs text-ink-3">
-              {toPersianDigits(rows.length)} {ADMIN_INSTALLMENTS.table.countSuffix}
-           </span>
+          <div className="flex items-center gap-2 font-bold text-ink">
+            <Icon name="invoice" size="card" />
+            {ADMIN_INSTALLMENTS.table.title}
+          </div>
+          <span className="rounded-pill bg-surface-2 px-3 py-1 text-xs text-ink-3">
+            {toPersianDigits(rows.length)} {ADMIN_INSTALLMENTS.table.countSuffix}
+          </span>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1250px] table-fixed border-collapse text-sm text-right">
             <thead>
               <tr className="border-b border-line-2 bg-surface-2/50 text-ink-3">
-                <th className="px-4 py-3 font-semibold text-start">{ADMIN_INSTALLMENTS.table.columns.customer}</th>
-                <th className="px-4 py-3 font-semibold text-start">{ADMIN_INSTALLMENTS.table.columns.doctor}</th>
-                <th className="px-4 py-3 font-semibold text-start">{ADMIN_INSTALLMENTS.table.columns.service}</th>
-                <th className="px-4 py-3 font-semibold text-start">{ADMIN_INSTALLMENTS.table.columns.dueDate}</th>
-                <th className="px-4 py-3 font-semibold text-start">{ADMIN_INSTALLMENTS.table.columns.daysRemaining}</th>
-                <th className="px-4 py-3 font-semibold text-start">مبلغ کل بدهی</th>
-                <th className="px-4 py-3 font-semibold text-start">{ADMIN_INSTALLMENTS.table.columns.amount}</th>
-                <th className="px-4 py-3 font-semibold text-start w-[8%]">{ADMIN_INSTALLMENTS.table.columns.stage}</th>
-                <th className="px-4 py-3 font-semibold text-start">{ADMIN_INSTALLMENTS.table.columns.progress}</th>
-                <th className="px-4 py-3 font-semibold text-start w-[18%]">{ADMIN_INSTALLMENTS.table.columns.action}</th>
+                <th className="px-4 py-3 font-semibold text-start">
+                  {ADMIN_INSTALLMENTS.table.columns.customer}
+                </th>
+                <th className="px-4 py-3 font-semibold text-start">
+                  {ADMIN_INSTALLMENTS.table.columns.doctor}
+                </th>
+                <th className="px-4 py-3 font-semibold text-start">
+                  {ADMIN_INSTALLMENTS.table.columns.service}
+                </th>
+                <th className="px-4 py-3 font-semibold text-start">
+                  {ADMIN_INSTALLMENTS.table.columns.dueDate}
+                </th>
+                <th className="px-4 py-3 font-semibold text-start">
+                  {ADMIN_INSTALLMENTS.table.columns.daysRemaining}
+                </th>
+                <th className="px-4 py-3 font-semibold text-start">{ADMIN_INSTALLMENTS.debtTotal}</th>
+                <th className="px-4 py-3 font-semibold text-start">
+                  {ADMIN_INSTALLMENTS.table.columns.amount}
+                </th>
+                <th className="px-4 py-3 font-semibold text-start w-[8%]">
+                  {ADMIN_INSTALLMENTS.table.columns.stage}
+                </th>
+                <th className="px-4 py-3 font-semibold text-start">
+                  {ADMIN_INSTALLMENTS.table.columns.progress}
+                </th>
+                <th className="px-4 py-3 font-semibold text-start w-[18%]">
+                  {ADMIN_INSTALLMENTS.table.columns.action}
+                </th>
               </tr>
             </thead>
             <tbody>
               {paginatedRows.map((row) => {
                 const customer = row.appointment.customer
-                const doctorName = row.appointment.doctor ? `${row.appointment.doctor.firstName} ${row.appointment.doctor.lastName ?? ''}`.trim() : '—'
+                const doctorName = row.appointment.doctor
+                  ? `${row.appointment.doctor.firstName} ${row.appointment.doctor.lastName ?? ''}`.trim()
+                  : '—'
                 const serviceName = row.appointment.service?.name ?? '—'
-                
+
                 const totalInstallments = row.totalPlanCount || 1
                 const totalAmount = row.totalPlanAmount || row.amount
                 const currentTempAmount = tempAmounts[row.id]
@@ -154,18 +195,22 @@ export function InstallmentsTable({
                       ? overrideAmount
                       : row.amount
 
-                const appointmentRows = rows.filter(r => r.appointmentId === row.appointmentId)
-                const totalPaidForAppointment = appointmentRows.reduce((sum, r) => sum + r.paidAmount, 0n)
-                
+                const appointmentRows = rows.filter((r) => r.appointmentId === row.appointmentId)
+                const totalPaidForAppointment = appointmentRows.reduce(
+                  (sum, r) => sum + r.paidAmount,
+                  0n,
+                )
+
                 const remainingForAppointment = totalAmount - totalPaidForAppointment
-                const paidSoFar = totalPaidForAppointment > totalAmount ? totalAmount : totalPaidForAppointment
+                const paidSoFar =
+                  totalPaidForAppointment > totalAmount ? totalAmount : totalPaidForAppointment
 
                 const safePerInstallment = perInstallmentAmount > 0n ? perInstallmentAmount : 1n
                 const paidCount = Math.min(
                   totalInstallments,
-                  Math.floor(Number(paidSoFar) / Number(safePerInstallment))
+                  Math.floor(Number(paidSoFar) / Number(safePerInstallment)),
                 )
-                
+
                 // 👈 محاسبه سررسید دقیق در فرانت‌اند
                 let due = new Date(row.dueAt)
 
@@ -182,7 +227,10 @@ export function InstallmentsTable({
                 } else if (paidCount > 0 && row.intervalMonths) {
                   // محاسبات عادی برای مرحله بعد (اگر پرداخت شده)
                   const baseLocalDate = dateToLocalDate(row.dueAt)
-                  const nextLocalDate = addLocalMonths(baseLocalDate, paidCount * row.intervalMonths)
+                  const nextLocalDate = addLocalMonths(
+                    baseLocalDate,
+                    paidCount * row.intervalMonths,
+                  )
                   due = toUtcInstant(nextLocalDate, MIDNIGHT)
                 }
 
@@ -191,17 +239,23 @@ export function InstallmentsTable({
 
                 const displaySequence = Math.min(
                   totalInstallments,
-                  Math.floor(Number(paidSoFar) / Number(safePerInstallment)) + 1
+                  Math.floor(Number(paidSoFar) / Number(safePerInstallment)) + 1,
                 )
 
-                const progressPercent = totalAmount > 0n 
-                  ? Math.min(100, Math.round(Number((paidSoFar * 100n) / totalAmount))) 
-                  : 0
+                const progressPercent =
+                  totalAmount > 0n
+                    ? Math.min(100, Math.round(Number((paidSoFar * 100n) / totalAmount)))
+                    : 0
 
-                const customerName = customer ? `${customer.firstName} ${customer.lastName ?? ''}`.trim() : 'مشتری'
+                const customerName = customer
+                  ? `${customer.firstName} ${customer.lastName ?? ''}`.trim()
+                  : ADMIN_INSTALLMENTS.fallbackCustomer
 
                 return (
-                  <tr key={row.id} className="border-b border-line last:border-0 hover:bg-surface-2">
+                  <tr
+                    key={row.id}
+                    className="border-b border-line last:border-0 hover:bg-surface-2"
+                  >
                     <td className="px-4 py-4">
                       <div className="flex items-center gap-3">
                         <span className="grid size-9 shrink-0 place-items-center rounded-full bg-info-bg text-xs font-bold text-info">
@@ -209,7 +263,9 @@ export function InstallmentsTable({
                         </span>
                         <span className="flex flex-col">
                           <span className="font-semibold text-ink">{customerName}</span>
-                          <span className="text-xs text-ink-3 tabular-nums" dir="ltr">{customer?.mobile}</span>
+                          <span className="text-xs text-ink-3 tabular-nums" dir="ltr">
+                            {customer?.mobile}
+                          </span>
                         </span>
                       </div>
                     </td>
@@ -218,29 +274,43 @@ export function InstallmentsTable({
                     <td className="px-4 py-4 text-ink-3 tabular-nums">
                       {formatDate(dateToLocalDate(due), 'short')}
                     </td>
-                    
+
                     <td className="px-4 py-4">
                       {diffDays === 0 ? (
-                        <span className="inline-flex rounded-pill bg-warn-bg px-2 py-1 text-xs font-semibold text-warn items-center gap-1"><span className="size-1.5 rounded-full bg-warn"></span> {ADMIN_INSTALLMENTS.filters.today}</span>
+                        <span className="inline-flex rounded-pill bg-warn-bg px-2 py-1 text-xs font-semibold text-warn items-center gap-1">
+                          <span className="size-1.5 rounded-full bg-warn"></span>{' '}
+                          {ADMIN_INSTALLMENTS.filters.today}
+                        </span>
                       ) : diffDays === 1 ? (
-                        <span className="inline-flex rounded-pill bg-info-bg px-2 py-1 text-xs font-semibold text-info items-center gap-1"><span className="size-1.5 rounded-full bg-info"></span> {ADMIN_INSTALLMENTS.filters.tomorrow}</span>
+                        <span className="inline-flex rounded-pill bg-info-bg px-2 py-1 text-xs font-semibold text-info items-center gap-1">
+                          <span className="size-1.5 rounded-full bg-info"></span>{' '}
+                          {ADMIN_INSTALLMENTS.filters.tomorrow}
+                        </span>
                       ) : diffDays > 1 ? (
-                        <span className="inline-flex text-xs text-ink-3">{toPersianDigits(diffDays)} {ADMIN_INSTALLMENTS.daysRemainingSuffix}</span>
+                        <span className="inline-flex text-xs text-ink-3">
+                          {toPersianDigits(diffDays)} {ADMIN_INSTALLMENTS.daysRemainingSuffix}
+                        </span>
                       ) : (
-                        <span className="inline-flex rounded-pill bg-danger-bg px-2 py-1 text-xs font-semibold text-danger items-center gap-1"><span className="size-1.5 rounded-full bg-danger"></span> {ADMIN_INSTALLMENTS.filters.past}</span>
+                        <span className="inline-flex rounded-pill bg-danger-bg px-2 py-1 text-xs font-semibold text-danger items-center gap-1">
+                          <span className="size-1.5 rounded-full bg-danger"></span>{' '}
+                          {ADMIN_INSTALLMENTS.filters.past}
+                        </span>
                       )}
                     </td>
-                    
+
                     <td className="px-4 py-4 font-semibold text-brand tabular-nums">
                       {formatToman(totalAmount)}
                     </td>
 
-                    <td className="px-4 py-4 font-bold text-ink tabular-nums">{formatToman(perInstallmentAmount)}</td>
-                    
+                    <td className="px-4 py-4 font-bold text-ink tabular-nums">
+                      {formatToman(perInstallmentAmount)}
+                    </td>
+
                     <td className="px-4 py-4">
                       <div className="flex flex-col gap-1">
                         <span className="font-semibold text-ink-2 whitespace-nowrap text-xs">
-                          {row.type === 'CHEQUE' ? 'چک' : 'قسط'} {toPersianDigits(displaySequence)} {ADMIN_INSTALLMENTS.table.of} {toPersianDigits(totalInstallments)}
+                          {row.type === 'CHEQUE' ? ADMIN_INSTALLMENTS.filterCheque : ADMIN_INSTALLMENTS.filterInstallment} {toPersianDigits(displaySequence)}{' '}
+                          {ADMIN_INSTALLMENTS.table.of} {toPersianDigits(totalInstallments)}
                         </span>
                       </div>
                     </td>
@@ -248,60 +318,73 @@ export function InstallmentsTable({
                     <td className="px-4 py-4">
                       <div className="flex flex-col gap-1.5 w-32">
                         <span className="text-[10px] text-ink-3">
-                          {formatToman(paidSoFar)} {ADMIN_INSTALLMENTS.table.of} {formatToman(totalAmount)} {ADMIN_INSTALLMENTS.table.million}
+                          {formatToman(paidSoFar)} {ADMIN_INSTALLMENTS.table.of}{' '}
+                          {formatToman(totalAmount)} {ADMIN_INSTALLMENTS.table.million}
                         </span>
                         <div className="h-1.5 w-full overflow-hidden rounded-pill bg-surface-sunken">
-                          <div className="h-full bg-brand" style={{ width: `${progressPercent}%` }} />
+                          <div
+                            className="h-full bg-brand"
+                            style={{ width: `${progressPercent}%` }}
+                          />
                         </div>
-                        <span className="text-[10px] text-ink-3">{ADMIN_INSTALLMENTS.table.paidPercent} {toPersianDigits(progressPercent)}٪</span>
+                        <span className="text-[10px] text-ink-3">
+                          {ADMIN_INSTALLMENTS.table.paidPercent} {toPersianDigits(progressPercent)}{ADMIN_INSTALLMENTS.percentSign}
+                        </span>
                       </div>
                     </td>
-                    
+
                     <td className="px-4 py-4">
                       <div className="flex items-center gap-1.5">
-                        <button 
-                          onClick={() => {
-                            setSelectedInstallment({
-                              ...row,
-                              amount: perInstallmentAmount,
-                            })
-                          }} 
-                          className="rounded-lg bg-brand px-2.5 py-1 text-[11px] font-semibold text-ink-inverse hover:bg-brand-600 transition-colors whitespace-nowrap shadow-sm"
-                        >
-                          {ADMIN_INSTALLMENTS.table.payButton}
-                        </button>
-                        
-                        <button 
-                          type="button"
-                          onClick={() => setFollowUpRow(row)} 
-                          className="grid size-7 place-items-center rounded-lg border border-line-2 text-ink-3 hover:bg-surface-2 hover:text-brand transition-colors"
-                          title="ثبت پیگیری"
-                        >
-                          <Icon name="phone" size="compact" />
-                        </button>
+                        {allowPayment && (
+                          <button
+                            onClick={() => {
+                              setSelectedInstallment({
+                                ...row,
+                                amount: perInstallmentAmount,
+                              })
+                            }}
+                            className="rounded-lg bg-brand px-2.5 py-1 text-[11px] font-semibold text-ink-inverse hover:bg-brand-600 transition-colors whitespace-nowrap shadow-sm"
+                          >
+                            {ADMIN_INSTALLMENTS.table.payButton}
+                          </button>
+                        )}
 
-                        <EditInstallmentDialog 
-                          installmentId={row.id}
-                          appointmentId={row.appointmentId}
-                          customerId={customer?.id || ''}
-                          customerName={customerName}
-                          remainingAmount={remainingForAppointment}
-                          sequence={row.sequence}
-                          currentDueDate={dateToLocalDate(due)}
-                          currentAmount={perInstallmentAmount}
-                          panel={panel}
-                          onTempAmountChange={handleTempAmountChange}
-                        />
+                        {allowFollow && (
+                          <button
+                            type="button"
+                            onClick={() => setFollowUpRow(row)}
+                            className="grid size-7 place-items-center rounded-lg border border-line-2 text-ink-3 hover:bg-surface-2 hover:text-brand transition-colors"
+                            title={ADMIN_INSTALLMENTS.recordFollow}
+                          >
+                            <Icon name="phone" size="compact" />
+                          </button>
+                        )}
+                        {allowPayment && (
+                          <>
+                            <EditInstallmentDialog
+                              installmentId={row.id}
+                              appointmentId={row.appointmentId}
+                              customerId={customer?.id || ''}
+                              customerName={customerName}
+                              remainingAmount={remainingForAppointment}
+                              sequence={row.sequence}
+                              currentDueDate={dateToLocalDate(due)}
+                              currentAmount={perInstallmentAmount}
+                              panel={panel}
+                              onTempAmountChange={handleTempAmountChange}
+                            />
 
-                        <button 
-                          type="button"
-                          onClick={() => handleDelete(row.id)}
-                          disabled={isPending}
-                          className="grid size-7 place-items-center rounded-lg border border-line-2 text-ink-3 hover:bg-danger-bg hover:text-danger hover:border-danger transition-colors disabled:opacity-50"
-                          title="حذف قسط"
-                        >
-                          <Icon name="remove" size="compact" />
-                        </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDelete(row.id)}
+                              disabled={isPending}
+                              className="grid size-7 place-items-center rounded-lg border border-line-2 text-ink-3 hover:bg-danger-bg hover:text-danger hover:border-danger transition-colors disabled:opacity-50"
+                              title={ADMIN_INSTALLMENTS.removeRow}
+                            >
+                              <Icon name="remove" size="compact" />
+                            </button>
+                          </>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -310,7 +393,7 @@ export function InstallmentsTable({
             </tbody>
           </table>
         </div>
-        
+
         <div className="border-t border-line px-4 py-3">
           <Pagination page={currentPage} totalPages={totalPages} hrefFor={hrefFor} />
         </div>
@@ -323,23 +406,23 @@ export function InstallmentsTable({
           installmentId={selectedInstallment.id}
           panel={panel}
           customerName={`${selectedInstallment.appointment.customer?.firstName || ''} ${selectedInstallment.appointment.customer?.lastName || ''}`.trim()}
-          amountDue={
-            (() => {
-              const appointmentRows = rows.filter(r => r.appointmentId === selectedInstallment.appointmentId)
-              const totalPaid = appointmentRows.reduce((sum, r) => sum + r.paidAmount, 0n)
-              const totalAmount = selectedInstallment.totalPlanAmount || selectedInstallment.amount
-              const remaining = totalAmount - totalPaid
-              return selectedInstallment.amount > remaining ? remaining : selectedInstallment.amount
-            })()
-          }
-          maxTotalRemaining={
-            (() => {
-              const appointmentRows = rows.filter(r => r.appointmentId === selectedInstallment.appointmentId)
-              const totalPaid = appointmentRows.reduce((sum, r) => sum + r.paidAmount, 0n)
-              const totalAmount = selectedInstallment.totalPlanAmount || selectedInstallment.amount
-              return totalAmount - totalPaid
-            })()
-          }
+          amountDue={(() => {
+            const appointmentRows = rows.filter(
+              (r) => r.appointmentId === selectedInstallment.appointmentId,
+            )
+            const totalPaid = appointmentRows.reduce((sum, r) => sum + r.paidAmount, 0n)
+            const totalAmount = selectedInstallment.totalPlanAmount || selectedInstallment.amount
+            const remaining = totalAmount - totalPaid
+            return selectedInstallment.amount > remaining ? remaining : selectedInstallment.amount
+          })()}
+          maxTotalRemaining={(() => {
+            const appointmentRows = rows.filter(
+              (r) => r.appointmentId === selectedInstallment.appointmentId,
+            )
+            const totalPaid = appointmentRows.reduce((sum, r) => sum + r.paidAmount, 0n)
+            const totalAmount = selectedInstallment.totalPlanAmount || selectedInstallment.amount
+            return totalAmount - totalPaid
+          })()}
           onSuccess={() => {
             if (selectedInstallment) {
               handleTempAmountChange(selectedInstallment.id, null)

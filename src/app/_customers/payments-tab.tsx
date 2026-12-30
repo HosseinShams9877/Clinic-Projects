@@ -85,6 +85,7 @@ interface PaymentsTabProps {
   totalCount: number
 }
 
+import {useRight} from '@/app/_shell/staff-rights'
 export function PaymentsTab({
   customerId,
   customerName,
@@ -101,6 +102,7 @@ export function PaymentsTab({
   totalPaidOnInstallments,
   totalCount,
 }: PaymentsTabProps) {
+  const mayPay=useRight('record_payment')
   const router = useRouter()
   
   const [activeSubTab, setActiveSubTab] = useState<'schedule' | 'open'>('schedule')
@@ -247,7 +249,7 @@ export function PaymentsTab({
                             <td className="whitespace-nowrap px-3 py-2.5 font-semibold tabular-nums text-ink sm:px-4">{formatMoney(perInstallmentAmount)}</td>
                             <td className="whitespace-nowrap px-3 py-2.5 sm:px-4"><StatusBadge status={inst.status} /></td>
                             <td className="whitespace-nowrap px-3 py-2.5 text-center sm:px-4">
-                              {panel !== 'doctor' ? (
+                              {mayPay ? (
                                 <div className="flex items-center justify-center gap-1.5">
                                   <button onClick={() => setPaymentDialogData({ isOpen: true, installmentId: inst.id, amount: perInstallmentAmount, customerName, maxTotal: totalRemaining })} className="inline-flex items-center gap-1 rounded-md bg-brand px-2.5 py-1.5 text-xs font-semibold text-ink-inverse hover:opacity-90 transition-opacity shadow-sm">ثبت پرداخت</button>
                                   <EditInstallmentDialog installmentId={inst.id} appointmentId={inst.appointmentId} customerId={customerId} customerName={customerName} remainingAmount={remaining} sequence={inst.sequence} currentDueDate={dateToLocalDate(inst.dueAt)} currentAmount={perInstallmentAmount} panel={panel} onTempAmountChange={handleTempAmountChange} />
@@ -344,7 +346,7 @@ export function PaymentsTab({
                         <td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-ok sm:px-4">{formatMoney(debt.paidAmount)}</td>
                         <td className="whitespace-nowrap px-3 py-2.5 font-semibold tabular-nums text-danger sm:px-4">{formatMoney(remaining)}</td>
                         <td className="whitespace-nowrap px-3 py-2.5 text-center sm:px-4">
-                          {panel !== 'doctor' ? (
+                          {mayPay ? (
                             <button
                               onClick={() => {
                                 if (debt.installmentId) {

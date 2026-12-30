@@ -71,13 +71,14 @@ export interface TransitionRow {
  *
  * @throws NotFoundError — the row is outside the caller's tenant.
  */
+import {can} from '@/modules/roles-permissions'
 export async function loadTransitionRow(
   tx: TransactionClient,
   ctx: TenantContext,
   appointmentId: string,
 ): Promise<TransitionRow> {
   const row = await tx.appointment.findFirst({
-    where: { id: appointmentId, tenantId: ctx.tenantId },
+    where: { id: appointmentId, tenantId: ctx.tenantId,...(ctx.clinicId?{clinicId:ctx.clinicId}:{}),...(ctx.role==='DOCTOR'&&!can(ctx,'view_all_schedules')&&!can(ctx,'manage_appointments')?{doctorId:ctx.userId}:{}) },
     select: TRANSITION_SELECT,
   })
   if (row === null) {

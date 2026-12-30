@@ -60,12 +60,14 @@ export async function requestLeaveAction(input: LeaveInput): Promise<ActionResul
 }
 
 // 👈 اکشن جدید برای تایید جلسه توسط دکتر
+import {requirePermission} from '@/modules/roles-permissions'
 export async function approveAppointmentAction(appointmentId: string): Promise<ActionResult> {
   const session = await resolveStaffPanel('doctor')
+  requirePermission(session.permissions,'view_own_schedule')
   
   return runInTenantScope(session.permissions, prisma(), async (tx) => {
     await tx.appointment.update({
-      where: { id: appointmentId, tenantId: session.tenantId },
+      where: { id: appointmentId, tenantId: session.tenantId,doctorId:session.permissions.userId,isSlotBlock:false,status:{not:'CANCELLED'} },
       data: { isDoctorApproved: true }
     })
   })

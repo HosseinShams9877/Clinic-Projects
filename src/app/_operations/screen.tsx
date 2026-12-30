@@ -5,12 +5,18 @@ import { type Area, type Staff, type Row, type Data, titles } from './catalog'
 import { authorize, load, type Store } from './store'
 import { allowed, createKinds } from './transactions'
 import { nearExpiry, round, summary } from './rules'
+import { restricted } from './permissions'
+import { can } from '@/modules/roles-permissions'
+import { operationGate } from './catalog'
 import { Workspace } from './workspace'
 import { submit } from './actions'
+import { financeAreas, ledgerText as t } from './catalog'
+import { ledgerView } from './ledger'
+import { isValidLocalDate, toLatinDigits } from '@/core/localization'
 
 export interface ScreenProps {
   params: Promise<{ area: string }>
-  searchParams: Promise<{ branch?: string }>
+  searchParams: Promise<{ branch?: string; month?: string }>
 }
 function present(s: Store) {
   const { area, panel, list, find, today, actor } = s
@@ -123,6 +129,15 @@ function present(s: Store) {
         rows.filter((r) => r.data.day === today && r.data.status === key).length,
       )
     for (const k of ['attendance', 'lock']) list(k).forEach((r) => show(r))
+  } else if (area === 'resources') {
+    for (const k of ['resource', 'allocation']) list(k).forEach((r) => show(r))
+    stats[t.available] = String(
+      list('resource').filter((r) => r.data.enabled === copy.active).length,
+    )
+    stats[t.blocked] = String(
+      list('allocation').filter((r) => r.data.day === today && r.data.status !== t.cancelled)
+        .length,
+    )
   } else if (area === 'cms') {
     for (const k of ['content', 'live', 'policy', 'layout', 'history'])
       list(k).forEach((r) => show(r))
@@ -151,7 +166,7 @@ function present(s: Store) {
     rows: rows.map((r) => {
       const data = { ...r.data }
       if (r.kind === 'batch') data.title = find('item', data.item!)?.data.name || ''
-      if (panel === 'doctor')
+      if (panel === 'doctor' && area === 'inventory')
         for (const k of ['cost', 'total', 'price', 'actor', 'source']) delete data[k]
       for (const k of ['target', 'cycle', 'attempt', 'appointmentId']) delete data[k]
       return { ...r, data, actions: allowed(s, r.kind, r.data) }
@@ -161,12 +176,20 @@ function present(s: Store) {
 export async function Screen({ panel, params, searchParams }: ScreenProps & { panel: Staff }) {
   const area = (await params).area as Area
   const session = await authorize(panel, area)
-  const { branch } = await searchParams
+  const gate = operationGate(panel, 'suppliers')
+  const supplierLink =
+    area === 'inventory' &&
+    !(await restricted(session)).includes('suppliers') &&
+    (!gate || can(session.permissions, gate))
+  const { branch, month: input } = await searchParams
   const result = await runInTenantReadScope(session.permissions, prisma(), async (tx) => {
     const s = await load(tx, session, panel, area, branch || '')
-    if (panel === 'doctor') delete s.options.supplier
+    if (panel === 'doctor' && area === 'inventory') delete s.options.supplier
+    const chosen = toLatinDigits(typeof input === 'string' ? input : '')
+    const month = isValidLocalDate(chosen + '-01') ? chosen : s.today.slice(0, 7)
     return {
-      ...present(s),
+      month,
+      ...(financeAreas.includes(area) ? await ledgerView(s, month) : present(s)),
       options: s.options,
       create: createKinds(s),
       scope: s.scope,
@@ -191,7 +214,23 @@ export async function Screen({ panel, params, searchParams }: ScreenProps & { pa
           ))}
         </nav>
       </div>
+      {['costs', 'expenses'].includes(area) && (
+        <form className="flex flex-wrap items-center gap-3">
+          <input type="hidden" name="branch" value={result.scope} />
+          <label>
+            {t.month}{' '}
+            <input
+              name="month"
+              className="rounded-lg border border-line bg-surface p-2"
+              defaultValue={result.month}
+            />
+          </label>
+          <button className="rounded-lg bg-brand-btn px-4 py-2 text-white">{t.report}</button>
+          <p>{t.help}</p>
+        </form>
+      )}
       <Workspace
+        supplierLink={supplierLink}
         key={result.scope}
         {...result}
         area={area}

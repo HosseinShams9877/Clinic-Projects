@@ -9,7 +9,7 @@ import {Published} from '@/app/_operations/published'
 
 import Link from 'next/link'
 
-import { prisma, runInTenantScope } from '@/core/db'
+import { prisma, runInTenantReadScope } from '@/core/db'
 import { resolveTenantId } from '@/app/_shell/tenant'
 import type { TenantId } from '@/core/types'
 import { Icon } from '@/core/components/icons'
@@ -97,7 +97,7 @@ function ServiceCard({
 }
 
 async function readServices(tenantId: TenantId): Promise<readonly PublicService[]> {
-  return runInTenantScope({ tenantId, clinicId: null, role: 'public', userId: 'public' }, prisma(), (tx) =>
+  return runInTenantReadScope({ tenantId, clinicId: null, role: 'public', userId: 'public' }, prisma(), (tx) =>
     publicServices(tx, tenantId),
   )
 }

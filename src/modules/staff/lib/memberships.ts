@@ -88,6 +88,16 @@ export interface StaffRow {
   }
 }
 
+/** The service catalogue only needs names and assignment IDs. */
+export async function serviceDoctors(tx: TransactionClient, ctx: TenantContext) {
+  requirePermission(ctx, 'manage_services')
+  return tx.membership.findMany({
+    where: { tenantId: ctx.tenantId, role: 'DOCTOR', isActive: true, user: { isActive: true } },
+    select: { userId: true, user: { select: { firstName: true, lastName: true } } },
+    orderBy: [{ user: { firstName: 'asc' } }, { userId: 'asc' }],
+  })
+}
+
 /**
  * «فهرست کارکنان» — the tenant's staff, managers first.
  */

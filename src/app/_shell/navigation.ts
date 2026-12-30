@@ -2,7 +2,16 @@
  * The navigation model of the four panel shells.
  */
 
-import { menu,shortcuts } from '../_operations/catalog'
+import {
+  menu,
+  shortcuts,
+  allAreas,
+  initialRestrictions,
+  operationGate,
+  titles,
+  type Area,
+} from '../_operations/catalog'
+import { mayOpen, privilegedFeatures, features } from './features'
 import type { IconName } from '@/core/components/icons'
 import { Permission, type Role } from '@/core/constants'
 import type { TenantContext } from '@/core/tenant'
@@ -64,7 +73,7 @@ const PANEL_PAGES: Readonly<Record<Panel, readonly NavItem[]>> = {
           icon: 'reports',
           permission: Permission.ViewDebts,
         },
-      ]
+      ],
     },
     {
       label: NAV_LABELS.cycles,
@@ -141,8 +150,8 @@ const PANEL_PAGES: Readonly<Record<Panel, readonly NavItem[]>> = {
           href: '/doctor/financial-reports',
           icon: 'reports',
           permission: Permission.ViewDebts,
-        }
-      ]
+        },
+      ],
     },
   ],
 
@@ -181,8 +190,8 @@ const PANEL_PAGES: Readonly<Record<Panel, readonly NavItem[]>> = {
           href: '/reception/financial-reports',
           icon: 'reports',
           permission: Permission.ViewDebts,
-        }
-      ]
+        },
+      ],
     },
     {
       label: NAV_LABELS.cycles,
@@ -226,11 +235,57 @@ export const ROLE_PANEL: Readonly<Record<Role, Panel>> = {
   SECRETARY: 'reception',
 }
 
-export function staffNavigation(panel: Panel, ctx: TenantContext): readonly NavItem[] {
-  return PANEL_PAGES[panel]
+export function staffNavigation(
+  panel: Panel,
+  ctx: TenantContext,
+  hidden?: readonly Area[],
+): readonly NavItem[] {
+  if (panel === 'account') return PANEL_PAGES.account
+  const denied = hidden ?? initialRestrictions(panel)
+  const pages = [...PANEL_PAGES[panel]]
+  const extra: Record<(typeof privilegedFeatures)[number], IconName> = {
+    leads: 'message',
+    campaigns: 'notification',
+    settings: 'settings',
+    services: 'services',
+    staff: 'staff',
+  }
+  for (const feature of privilegedFeatures) {
+    const href = '/' + panel + '/' + feature
+    if (!pages.some((item) => item.href === href) && mayOpen(ctx, feature))
+      pages.push({
+        label: NAV_LABELS[feature],
+        icon: extra[feature],
+        href,
+        permission: features[feature][0],
+      })
+  }
+  if (panel === 'doctor' && mayOpen(ctx, 'appointments'))
+    pages.push({
+      label: NAV_LABELS.appointments,
+      href: '/doctor/appointments',
+      icon: 'appointment',
+    })
+  for (const area of allAreas) {
+    const href = '/' + panel + '/operations/' + area
+    if (!denied.includes(area) && !pages.some((item) => item.href === href))
+      pages.push({
+        label: titles[area],
+        icon: 'reports',
+        href,
+        permission: operationGate(panel, area),
+      })
+  }
+  return pages
+    .filter((item) => !denied.some((area) => item.href === '/' + panel + '/operations/' + area))
     .map((item) => {
+      if (item.href === '/doctor/customers' && mayOpen(ctx, 'customers')) return item
+      if (item.href === '/doctor/cycles' && mayOpen(ctx, 'cycles')) return item
+      if (item.href === '/reception/appointments' && mayOpen(ctx, 'appointments')) return item
       if (item.children) {
-        const allowedChildren = item.children.filter((child) => child.permission === undefined || can(ctx, child.permission))
+        const allowedChildren = item.children.filter(
+          (child) => child.permission === undefined || can(ctx, child.permission),
+        )
         if (allowedChildren.length === 0) return null
         return { ...item, children: allowedChildren }
       }

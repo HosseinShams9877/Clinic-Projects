@@ -46,6 +46,7 @@ export {
   deactivateMembership,
   inviteStaff,
   listStaff,
+  serviceDoctors,
   resetStaffPassword,
   updateMembershipPermissions,
   updateStaffProfile,

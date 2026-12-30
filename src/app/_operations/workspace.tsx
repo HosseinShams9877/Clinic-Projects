@@ -59,6 +59,11 @@ const names: Data = {
   archive: copy.archived,
 }
 const tabs: Record<Area, string[]> = {
+  receivables: ['claim', 'part', 'settlement', 'appointmentDebt'],
+  payables: ['bill', 'part', 'settlement', 'purchaseDebt'],
+  expenses: ['expense', 'salary', 'materials'],
+  costs: ['profit', 'doctorProfit', 'materials'],
+  resources: ['resource', 'allocation'],
   inventory: ['item', 'batch', 'receipt', 'move', 'template', 'consume', 'costReport'],
   suppliers: ['supplier', 'payment'],
   attendance: ['shift', 'attendance', 'monthly', 'lock'],
@@ -73,6 +78,7 @@ const primary =
 const input = 'w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink'
 const num = (n: string) => (/^\d+(\.\d+)?$/.test(n) && n.length < 13 ? formatNumber(Number(n)) : n)
 export function Workspace({
+  supplierLink,
   rows,
   stats,
   options,
@@ -82,6 +88,7 @@ export function Workspace({
   submit,
   scope,
 }: {
+  supplierLink?: boolean
   scope: string
   rows: Entry[]
   stats: Data
@@ -234,7 +241,7 @@ export function Workspace({
         {Object.entries(stats).map(([key, v]) => (
           <div key={key} className="rounded-xl border border-line bg-surface p-4">
             <div className="text-sm text-ink-2">{key}</div>
-            <strong className="mt-2 block text-xl text-brand-700">{num(v)}</strong>
+            <strong className="mt-2 block break-words text-xl text-brand-700">{num(v)}</strong>
           </div>
         ))}
       </div>
@@ -246,10 +253,10 @@ export function Workspace({
         ))}
       </div>
       {!edit && notice && <p role="status">{notice}</p>}
-      {area === 'inventory' && !doctor && (
+      {area === 'inventory' && !doctor && supplierLink && (
         <a
           className="text-brand"
-          href={'/admin/operations/suppliers?branch=' + encodeURIComponent(scope)}
+          href={'./suppliers?branch=' + encodeURIComponent(scope)}
         >
           {copy.supplierShortcut}
         </a>

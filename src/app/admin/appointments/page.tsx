@@ -15,12 +15,12 @@ import { DayGrid, DayNav } from '@/app/_appointments/day-grid'
 import { DayPicker } from '@/app/_appointments/day-picker'
 import { FilterBar } from '@/app/_appointments/filter-bar'
 import { loadDayGrid } from '@/app/_appointments/page-data'
-import { requireStaffPanel } from '@/app/_shell/session'
+import { requireFeature } from '@/app/_shell/feature-session'
 import { FullscreenWrapper } from '@/app/_appointments/fullscreen-wrapper'
 
 export const metadata: Metadata = { title: APPOINTMENTS_PAGE.admin.title }
 
-const BASE_PATH = '/admin/appointments'
+
 
 type PageSearchParams = Promise<{ readonly [key: string]: string | string[] | undefined }>
 
@@ -29,7 +29,8 @@ export default async function AdminAppointmentsPage({
 }: {
   readonly searchParams: PageSearchParams
 }) {
-  const session = await requireStaffPanel('admin')
+  const session = await requireFeature('appointments')
+  const BASE_PATH=session.basePath
   const params = await searchParams
   const localDate = dateFromParam(params.day)
 
@@ -69,7 +70,7 @@ export default async function AdminAppointmentsPage({
         </div>
         <BookingDialog
           variant="book"
-          panel="admin"
+          panel={session.panel}
           triggerLabel={APPOINTMENTS_PAGE.registerAppointment}
           triggerVariant="primary"
           triggerSize="default"
@@ -107,7 +108,7 @@ export default async function AdminAppointmentsPage({
             customers={data.customers}
             servicesByDoctorId={data.servicesByDoctorId}
             workingDaysByDoctorId={data.workingDaysByDoctorId}
-            panel="admin"
+            panel={session.panel}
             writable={true}
             fullHeight={true} // بسیار مهم
           />

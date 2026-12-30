@@ -48,8 +48,8 @@ import { removeFile, storeFile, type StoredFile } from '@/modules/storage'
 import { requirePermission } from '@/modules/roles-permissions'
 
 import { moduleFailureMessage } from '@/app/_shared/module-failure'
-import type { Panel } from '@/app/_shell/navigation'
-import { resolveStaffPanel } from '@/app/_shell/session'
+
+import {requireFeature} from '@/app/_shell/feature-session'
 import {
   bookingSchema,
   cycleSchema,
@@ -75,7 +75,7 @@ import type { Toggle } from '@/modules/roles-permissions'
 const SETTINGS_PATH = '/admin/settings'
 
 /** The settings page's own panel, which the manager column holds. */
-const SETTINGS_PANEL: Panel = 'admin'
+
 
 /**
  * The answer every form reads: a done, or a sentence about why it was not done.
@@ -306,7 +306,7 @@ async function changeClinicImage(
   field: 'heroImage' | 'aboutImage',
   input: ClinicImageInput | null,
 ): Promise<UploadResult> {
-  const session = await resolveStaffPanel(SETTINGS_PANEL).catch(() => null)
+  const session = await requireFeature('settings').catch(() => null)
   if (session === null) {
     return { ok: false, message: IDENTITY_IMAGES_FIELDS.sessionExpired }
   }
@@ -423,7 +423,7 @@ async function run(
   block: (ctx: TenantContext, tx: TransactionClient) => Promise<void>,
 ): Promise<ActionResult> {
   try {
-    const session = await resolveStaffPanel(SETTINGS_PANEL)
+    const session = await requireFeature('settings')
     await runInTenantScope(session.permissions, prisma(), (tx) => block(session.permissions, tx))
     revalidatePath(SETTINGS_PATH)
     return { ok: true, message: null }

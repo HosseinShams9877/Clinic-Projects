@@ -29,6 +29,7 @@ import { PublicFooter } from '@/app/_public/footer'
 
 import PublicHomePage, { metadata as homeMetadata } from './(public)/page'
 
+export const dynamic = 'force-dynamic'
 export const metadata: Metadata = homeMetadata
 
 /** The links the header renders, in the catalog's order. */

@@ -5,15 +5,20 @@ import { randomUUID } from 'node:crypto'
 import { prisma, runInTenantReadScope, runInTenantScope } from '@/core/db'
 import { requireStaffPanel, type PanelSession } from '@/app/_shell/session'
 import { can } from '@/modules/roles-permissions'
-import { type Area, titles, rights } from './catalog'
+import { PERMISSION_LABELS } from '@/core/localization'
+import { operationGate, type Area, titles, rights, allAreas, initialRestrictions } from './catalog'
 
 const policy = { scope: 'staff', area: 'permissions', kind: 'restriction' }
 export const controlled = (role: string): Area[] =>
-  role === 'DOCTOR'
-    ? ['inventory']
-    : role === 'SECRETARY'
-      ? ['attendance', 'disruptions', 'calls', 'cms']
-      : []
+  ['DOCTOR', 'SECRETARY'].includes(role) ? allAreas : []
+export function restrictionsFor(role: string, payload?: string): Area[] {
+  if (!controlled(role).length) return []
+  const defaults = initialRestrictions(role === 'DOCTOR' ? 'doctor' : 'reception')
+  if (!payload) return defaults
+  const value = JSON.parse(payload) as Area[] | { role: string; enabled: Area[] }
+  if (Array.isArray(value)) return [...new Set([...defaults, ...value])]
+  return value.role === role ? allAreas.filter((k) => !value.enabled.includes(k)) : defaults
+}
 export const restricted = cache(async function restricted(session: PanelSession) {
   if (!controlled(session.role).length) return []
   return runInTenantReadScope(session.permissions, prisma(), async (tx) => {
@@ -21,7 +26,7 @@ export const restricted = cache(async function restricted(session: PanelSession)
       where: { ...policy, tenantId: session.tenantId, ref: session.permissions.userId },
       select: { payload: true },
     })
-    return row ? (JSON.parse(row.payload) as Area[]) : []
+    return restrictionsFor(session.role, row?.payload)
   })
 })
 async function saveRestriction(userId: string, version: number, form: FormData) {
@@ -46,7 +51,7 @@ async function saveRestriction(userId: string, version: number, form: FormData) 
       tenantId,
       ref: userId,
       actor: ctx.userId,
-      payload: JSON.stringify(keys.filter((k) => !form.has(k))),
+      payload: JSON.stringify({ role: user.role, enabled: keys.filter((k) => form.has(k)) }),
     }
     if (!version) await tx.operationRecord.create({ data })
     else {
@@ -90,7 +95,7 @@ export async function OperationPermissions({ session }: { session: PanelSession 
       <p className="my-3 text-sm">{rights.hint}</p>
       {staff.map((m) => {
         const row = rows.find((r) => r.ref === m.userId)
-        const denied: Area[] = row ? (JSON.parse(row.payload) as Area[]) : []
+        const denied = restrictionsFor(m.role, row?.payload)
         return (
           <form
             key={m.userId + '-' + row?.revision}
@@ -100,11 +105,20 @@ export async function OperationPermissions({ session }: { session: PanelSession 
             <strong>
               {m.user.firstName} {m.user.lastName}
             </strong>
-            {controlled(m.role).map((k) => (
-              <label key={k}>
-                <input type="checkbox" name={k} defaultChecked={!denied.includes(k)} /> {titles[k]}
-              </label>
-            ))}
+            {controlled(m.role).map((k) => {
+              const gate = operationGate(m.role === 'DOCTOR' ? 'doctor' : 'reception', k)
+              return (
+                <label key={k}>
+                  <input type="checkbox" name={k} defaultChecked={!denied.includes(k)} />{' '}
+                  {titles[k]}
+                  {gate && (
+                    <small className="block text-ink-3">
+                      {rights.prerequisite} {PERMISSION_LABELS[gate]}
+                    </small>
+                  )}
+                </label>
+              )
+            })}
             <button className="rounded-lg bg-brand-btn px-3 py-2 text-white">{rights.save}</button>
           </form>
         )

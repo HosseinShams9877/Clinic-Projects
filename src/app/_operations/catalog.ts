@@ -1,6 +1,8 @@
 export const rights = {
   title: 'دسترسی به ماژول‌های جدید',
-  hint: 'برداشتن تیک دسترسی این کاربر را می‌بندد. دسترسی‌های پایه نقش همچنان لازم‌اند.',
+  hint: 'هر کاربر فقط به بخش‌های انتخاب‌شده دسترسی دارد. هر چهار ماژول مالی به مشاهده بدهی، و ثبت سند مالی به ثبت پرداخت هم نیاز دارد. مجوز مدیریت پرسنل و نشر سایت مستقل است.',
+  prerequisite: 'نیازمند',
+  financeWarning: 'برای مشاهده صفحه بدهی‌ها و اقساط، دسترسی مشاهده بدهی را هم انتخاب کنید.',
   save: 'ذخیره دسترسی',
 }
 export const design = {
@@ -18,6 +20,11 @@ export const design = {
 import { Permission as P } from '@/core/constants'
 
 export const titles = {
+  receivables: 'حساب‌های دریافتنی',
+  payables: 'حساب‌های پرداختنی',
+  expenses: 'هزینه‌ها و حقوق',
+  costs: 'سود و زیان',
+  resources: 'دستگاه‌ها و اتاق‌ها',
   inventory: 'انبار و مصرف',
   suppliers: 'تأمین‌کنندگان',
   attendance: 'حضور و غیاب',
@@ -29,6 +36,11 @@ export type Area = keyof typeof titles
 export type Staff = 'admin' | 'reception' | 'doctor'
 export const access: Record<Staff, Partial<Record<Area, P>>> = {
   admin: {
+    receivables: P.ViewDebts,
+    payables: P.ViewDebts,
+    expenses: P.ViewDebts,
+    costs: P.ViewDebts,
+    resources: P.ManageServices,
     inventory: P.ManageServices,
     suppliers: P.ManageServices,
     attendance: P.ManageUsers,
@@ -51,6 +63,14 @@ export const menu = (panel: Staff) =>
     href: '/' + panel + '/operations/' + key,
     icon: 'reports' as const,
   }))
+export const allAreas = Object.keys(titles) as Area[]
+export function initialRestrictions(panel: Staff) {
+  return allAreas.filter((k) => !Object.hasOwn(access[panel], k))
+}
+export function operationGate(panel: Staff, area: Area): P | undefined {
+  if (['receivables', 'payables', 'expenses', 'costs'].includes(area)) return P.ViewDebts
+  return access[panel][area]
+}
 export type Data = Record<string, string>
 export type Row = { ref: string; kind: string; data: Data }
 export type Option = { id: string; label: string }
@@ -202,6 +222,11 @@ export const forms: Record<string, [string, string]> = {
   policy: ['انتشار توسط پذیرش', 'enabled=غیرفعال|فعال'],
 }
 export const creation: Record<Area, string[]> = {
+  receivables: ['claim'],
+  payables: ['bill'],
+  expenses: ['expense', 'salary'],
+  costs: [],
+  resources: ['resource', 'allocation'],
   inventory: ['item', 'receipt', 'move', 'template', 'consume'],
   suppliers: ['supplier', 'payment'],
   attendance: ['shift', 'attendance', 'lock'],
@@ -210,6 +235,118 @@ export const creation: Record<Area, string[]> = {
   cms: ['content', 'policy'],
 }
 labels.delivery = 'ارسال پیامک پس از تأیید'
+forms.call![1] += ' resource@resource?'
+export const ledgerText = {
+  revenue: 'درآمد تحقق‌یافته',
+  net: 'سود پس از هزینه',
+  estimate: 'درآمد احتمالی رزرو',
+  other: 'هزینه عمومی',
+  materials: 'مواد مصرفی',
+  salary: 'حقوق و سهم همکاری',
+  outstanding: 'مانده',
+  due: 'معوق',
+  done: 'تسویه',
+  pending: 'باز',
+  partial: 'بخشی پرداخت شده',
+  cash: 'نقد',
+  cheque: 'چک',
+  cancelled: 'باطل',
+  rescheduled: 'تقسیم مجدد',
+  over: 'مبلغ از مانده بیشتر است.',
+  duplicate: 'سند تکراری است.',
+  date: 'تاریخ سررسید نمی‌تواند پیش از سند باشد.',
+  schedule: 'تعداد اقساط بین ۱ و ۶۰ و فاصله بین ۱ و ۱۲ ماه باشد.',
+  month: 'ماه گزارش',
+  report: 'محاسبه گزارش',
+  source: 'برای تسویه نوبت‌های موجود، از حسابداری اصلی استفاده کنید.',
+  supplier: 'تسویه خرید از پرونده تأمین‌کننده انجام می‌شود.',
+  denied: 'اختیار ثبت دریافت یا پرداخت فعال نیست.',
+  busy: 'در این زمان ظرفیت منبع تکمیل است.',
+  past: 'تاریخ تراکنش نباید در آینده باشد.',
+  manual: 'سند مستقل',
+  booking: 'مانده نوبت',
+  purchase: 'خرید انبار',
+  fixed: 'حقوق ثابت',
+  help: 'مبالغ به تومان است. درآمد رزروها در سود قطعی محاسبه نمی‌شود.',
+  gross: 'سود پیش از حقوق و هزینه عمومی',
+  reversal: 'برگشت',
+  void: 'ابطال سند',
+  issued: 'ثبت شده',
+  costs: 'هزینه کل',
+  expected: 'برآورد رزرو',
+  available: 'آزاد',
+  blocked: 'رزرو',
+  device: 'دستگاه',
+  room: 'اتاق',
+}
+Object.assign(labels, {
+  party: 'طرف حساب',
+  document: 'شماره سند',
+  due: 'سررسید اول',
+  parts: 'تعداد اقساط',
+  interval: 'فاصله ماهانه',
+  method: 'روش',
+  cheque: 'شماره چک',
+  bank: 'بانک',
+  settle: 'تسویه',
+  split: 'تقسیم مانده',
+  void: ledgerText.void,
+  reversal: ledgerText.reversal,
+  percent: 'سهم از درآمد (درصد)',
+  fixed: ledgerText.fixed,
+  share: 'مبلغ سهم',
+  remainingAmount: 'مانده',
+  income: ledgerText.revenue,
+  materialCost: ledgerText.materials,
+  salaryCost: ledgerText.salary,
+  otherCost: ledgerText.other,
+  profit: ledgerText.net,
+  estimate: ledgerText.estimate,
+  netIncome: 'درآمد پس از تخفیف',
+  sequence: 'ردیف قسط',
+  resource: 'منبع',
+  units: 'ظرفیت مورد نیاز',
+  allocated: 'تعداد تخصیص',
+  release: 'آزادسازی',
+  personName: 'کارمند',
+  discountSum: 'تخفیف‌ها',
+  refType: 'مبدأ',
+  costs: ledgerText.costs,
+})
+Object.assign(kinds, {
+  claim: 'اسناد دریافتنی',
+  bill: 'اسناد پرداختنی',
+  expense: 'هزینه عمومی',
+  salary: 'حقوق و سهم همکاری',
+  part: 'سررسیدها',
+  settlement: 'تسویه‌ها',
+  profit: 'عملکرد ماهانه',
+  doctorProfit: 'عملکرد پزشکان',
+  appointmentDebt: 'بدهی نوبت‌ها',
+  purchaseDebt: 'خرید انبار',
+  materials: 'مصرف مواد',
+  resource: 'منابع',
+  allocation: 'برنامه منابع',
+})
+const schedule = 'due:D parts# interval#? method=نقد|واریز|کارت‌خوان|چک cheque? bank? note?'
+const documentFields = 'document party title day:D amount# ' + schedule
+Object.assign(forms, {
+  claim: ['ثبت دریافتنی', documentFields],
+  bill: ['ثبت پرداختنی', documentFields],
+  expense: ['هزینه عمومی', 'category ' + documentFields],
+  salary: ['حقوق و سهم همکاری', 'person@person month fixed# percent# note?'],
+  settle: ['ثبت تسویه', 'day:D amount# method=نقد|واریز|کارت‌خوان|چک cheque? bank? note?'],
+  split: ['تقسیم باقیمانده', schedule],
+  reversal: ['برگشت پرداخت', 'reason'],
+  void: ['ابطال سند', 'reason'],
+  resource: ['تعریف منبع', 'name type=دستگاه|اتاق capacity# enabled=فعال|غیرفعال note?'],
+  allocation: [
+    'رزرو منبع',
+    'resource@resource day:D start:T end:T units# doctor@doctor? title note?',
+  ],
+  release: ['آزادسازی', 'reason'],
+})
+export const financeAreas = ['receivables', 'payables', 'expenses', 'costs']
 labels.suppressed = 'متوقف شده'
 kinds.history = 'نسخه‌های قبلی'
 labels.restore = 'بازیابی در پیش‌نویس'

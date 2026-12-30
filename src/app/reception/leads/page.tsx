@@ -55,13 +55,13 @@ import {
   LeadRowActions,
   NewLeadDialog,
 } from '@/app/_customers/lead-forms'
-import { requireStaffPanel } from '@/app/_shell/session'
+import { requireFeature } from '@/app/_shell/feature-session'
 import { Pagination, paginate, pageFromParam } from '@/app/_components/Pagination'
 
 export const metadata: Metadata = { title: LEADS_PAGE.title }
 
 /** The page's own route, as the filter chips link to. */
-const BASE_PATH = '/reception/leads'
+const BASE_PATH = './leads'
 
 /** The search param the chip bar writes, as the four states' key. */
 const STATUS_PARAM = 'status'
@@ -77,7 +77,7 @@ export default async function LeadsPage({
 }: {
   readonly searchParams: PageSearchParams
 }) {
-  const session = await requireStaffPanel('reception')
+  const session = await requireFeature('leads')
   const params = await searchParams
   const status = asString(params[STATUS_PARAM]) || undefined
 

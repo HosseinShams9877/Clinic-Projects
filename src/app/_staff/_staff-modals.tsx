@@ -8,6 +8,7 @@ import { Combobox } from '@/core/components/combobox'
 import { Field, TextInput } from '@/core/components/form'
 import { TimePicker } from '@/core/components/date-picker/TimePicker'
 import { Icon } from '@/core/components/icons'
+import { rights } from '@/app/_operations/catalog'
 import { STAFF_PAGE } from '@/app/catalog'
 import { ADMIN_STAFF } from '@/app/admin/catalog'
 import { cx } from '@/core/lib'
@@ -395,6 +396,9 @@ export function PermissionModal({
             <p className="text-xs font-semibold text-ink-2">
               {toPersianDigits(held.size)} {STAFF_PAGE.matrix.countOf} {toPersianDigits(STAFF_PAGE.matrix.countTotal)}
             </p>
+            {!held.has('view_debts') && (held.has('record_payment') || held.has('follow_up_debt')) && (
+              <p role="status" className="text-sm font-semibold">{rights.financeWarning}</p>
+            )}
             <fieldset className="flex flex-col gap-2">
               <legend className="sr-only">{STAFF_PAGE.matrix.title}</legend>
               {grid.map((cell) => (

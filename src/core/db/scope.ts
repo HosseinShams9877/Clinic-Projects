@@ -136,7 +136,9 @@ export async function runInTenantReadScope<T>(
   try {
     return await runInTenantScope(context, client, read, options)
   } catch (error) {
-    if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2028') {
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError)) throw error
+    const sqliteBusy = error.code === 'P1008' && !isPostgresUrl(getEnv().databaseUrl)
+    if (error.code !== 'P2028' && !sqliteBusy) {
       throw error
     }
     return runInTenantScope(context, client, read, options)

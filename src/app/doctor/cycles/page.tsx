@@ -30,7 +30,10 @@ import { DOCTOR_CYCLES } from '@/app/doctor/catalog'
 import { CyclesTable } from '@/app/_cycles/cycles-table'
 import { Pagination, paginate, pageFromParam } from '@/app/_components/Pagination'
 import { doctorCycles, readUtcOffsetMinutes } from '@/modules/cycles'
+import SharedCycles from '@/app/reception/cycles/page'
+import {can} from '@/modules/roles-permissions'
 import { requireStaffPanel } from '@/app/_shell/session'
+import {notFound} from 'next/navigation'
 
 export const metadata: Metadata = { title: CYCLES_PAGE.doctor.title }
 
@@ -44,6 +47,8 @@ type PageSearchParams = Promise<{ readonly [key: string]: string | string[] | un
  */
 export default async function DoctorCyclesPage({ searchParams }: { readonly searchParams: PageSearchParams }) {
   const session = await requireStaffPanel('doctor')
+  if(can(session.permissions,'act_on_cycles'))return SharedCycles({searchParams})
+  if(!can(session.permissions,'view_own_cycles'))notFound()
   const page = pageFromParam((await searchParams).page)
 
   const { rows, offset } = await runInTenantReadScope(session.permissions, prisma(), async (tx) => {

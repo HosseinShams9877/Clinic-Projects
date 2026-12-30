@@ -130,6 +130,16 @@ describe('panel reads', () => {
     clientVersion: 'test',
   })
 
+  it('retries a SQLite read timeout once without changing the tenant', async () => {
+    const read = vi.fn<Parameters<typeof runInTenantReadScope>[2]>()
+      .mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError('busy', {
+        code: 'P1008', clientVersion: 'test',
+      }))
+      .mockImplementationOnce((tx) => tx.clinic.findMany({ select: { id: true } }))
+    await expect(runInTenantReadScope(TENANT_B, client, read)).resolves.toEqual([{ id: 'clinic-b' }])
+    expect(read).toHaveBeenCalledTimes(2)
+  })
+
   it('reopens a lost read transaction with the original tenant scope', async () => {
     const read = vi.fn<Parameters<typeof runInTenantReadScope>[2]>()
       .mockRejectedValueOnce(expired)

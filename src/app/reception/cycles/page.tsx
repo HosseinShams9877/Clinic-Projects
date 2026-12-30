@@ -31,7 +31,7 @@ import {
 } from '@/modules/cycles'
 
 import { todaysReminders } from '@/modules/notifications'
-import { requireStaffPanel } from '@/app/_shell/session'
+import { requireFeature } from '@/app/_shell/feature-session'
 import { loadDayGrid } from '@/app/_appointments/page-data'
 
 import {
@@ -46,7 +46,7 @@ import { Pagination, paginate, pageFromParam } from '@/app/_components/Paginatio
 
 export const metadata: Metadata = { title: CYCLES_PAGE.reception.title }
 
-const BASE_PATH = '/reception/cycles'
+
 
 type PageSearchParams = Promise<{ readonly [key: string]: string | string[] | undefined }>
 
@@ -72,7 +72,8 @@ export default async function ReceptionCyclesPage({
 }: {
   readonly searchParams: PageSearchParams
 }) {
-  const session = await requireStaffPanel('reception')
+  const session = await requireFeature('cycles')
+  const BASE_PATH=session.basePath
   const now = realClock()
   const today = todayLocalDate(now)
   const params = await searchParams

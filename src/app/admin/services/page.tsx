@@ -53,7 +53,7 @@ import { Pagination, paginate, pageFromParam } from '@/app/_components/Paginatio
 import { loadServicesCatalogue } from '@/app/_services/page-data'
 import { NewServiceDialog, ServiceRowActions } from '@/app/_services/service-forms'
 import {shortcuts} from '@/app/_operations/catalog'
-import { requireStaffPanel } from '@/app/_shell/session'
+import { requireFeature } from '@/app/_shell/feature-session'
 import { SERVICE_CATEGORY_LABELS, SERVICE_STATUS_LABELS } from '@/modules/services'
 
 import { CategoryChips, type CategoryChip } from './_components/CategoryChips'
@@ -66,7 +66,7 @@ import {
 export const metadata: Metadata = { title: SERVICES_PAGE.title }
 
 /** The page's own route, as the search form and the category chips link to. */
-const BASE_PATH = '/admin/services'
+
 
 /** One search param as a string, or '' when the URL does not name it. */
 function asString(value: string | string[] | undefined): string {
@@ -84,7 +84,8 @@ export default async function ServicesPage({
 }: {
   readonly searchParams: PageSearchParams
 }) {
-  const session = await requireStaffPanel('admin')
+  const session = await requireFeature('services')
+  const BASE_PATH=session.basePath
   const params = await searchParams
   const query = asString(params[SERVICE_QUERY_PARAM])
   const category = asString(params[SERVICE_CATEGORY_PARAM])
@@ -137,7 +138,7 @@ export default async function ServicesPage({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-bold text-ink">{SERVICES_PAGE.title}</h1>
-          <a href="/admin/operations/inventory" className="text-sm text-brand">{shortcuts.service}</a>
+          <a href={'/'+session.panel+'/operations/inventory'} className="text-sm text-brand">{shortcuts.service}</a>
           <p className="text-sm text-ink-2">
             {`${toPersianDigits(data.rows.length)} ${ADMIN_SERVICES.subDefined} · ${toPersianDigits(
               activeCount,

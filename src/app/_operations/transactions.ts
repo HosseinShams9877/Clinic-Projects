@@ -15,11 +15,15 @@ import {
   visible,
 } from './rules'
 import { contacts } from './contacts'
+import { accountingWrites, writeEntry } from './ledger'
+import { resourceActions, writeResource } from './resources'
+import { financeAreas } from './catalog'
 
 export function allowed(s: Store, kind: string, d: Data) {
   const admin = s.panel === 'admin'
   if (kind === 'history' && admin) return ['restore']
-  if (s.panel === 'doctor') return []
+  if (s.area === 'resources') return resourceActions(kind, d)
+  if (s.panel === 'doctor' && s.area === 'inventory') return []
   if (kind === 'receipt' && d.status === copy.draft)
     return ['edit', 'confirm', 'confirmAll', 'cancel']
   if (kind === 'layout' && admin) return ['edit']
@@ -29,7 +33,8 @@ export function allowed(s: Store, kind: string, d: Data) {
     return admin && (!d.entry || d.exit) ? ['edit', 'confirm'] : ['edit']
   }
   if (kind === 'content') {
-    const publisher = admin || s.find('policy', 'policy')?.data.enabled === copy.active
+    const publisher =
+      admin || (s.panel === 'reception' && s.find('policy', 'policy')?.data.enabled === copy.active)
     return [
       'edit',
       ...(d.status === copy.draft ? ['review'] : []),
@@ -59,7 +64,8 @@ export function allowed(s: Store, kind: string, d: Data) {
   return ['supplier', 'item', 'template', 'shift', 'enrollment'].includes(kind) ? ['edit'] : []
 }
 export function createKinds(s: Store) {
-  return s.panel === 'doctor'
+  if (financeAreas.includes(s.area) && !accountingWrites(s)) return []
+  return s.panel === 'doctor' && s.area === 'inventory'
     ? ['consume', 'apply']
     : creation[s.area].filter(
         (k) => s.panel === 'admin' || !['lock', 'policy', 'shift', 'layout'].includes(k),
@@ -75,6 +81,8 @@ export async function change(s: Store, form: FormData) {
         ? kind
         : randomUUID()
       : String(form.get('ref'))
+  if (financeAreas.includes(area)) return writeEntry(s, form, kind, action, ref)
+  if (area === 'resources') return writeResource(s, form, kind, action, ref)
   const old = action === 'new' ? null : get(kind, ref)
   if (kind === 'history' && action === 'restore' && area === 'cms' && panel === 'admin' && old) {
     const current = get('content', old.source!)

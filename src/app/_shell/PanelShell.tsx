@@ -49,6 +49,9 @@ import { PanelChrome } from './PanelChrome'
 import { loadCustomerFeed, loadStaffFeed } from './notifications'
 import type { Panel } from './navigation'
 import {restricted} from '@/app/_operations/permissions'
+import {StaffRights} from './staff-rights'
+import {PERMISSIONS} from '@/core/constants'
+import {can} from '@/modules/roles-permissions'
 import { customerNavigation, staffNavigation } from './navigation'
 import {
   requireCustomerPanel,
@@ -132,9 +135,9 @@ async function StaffPanelShell({ panel, children }: PanelShellProps) {
       notifications={feed.entries}
       unreadCount={feed.unreadCount}
       notificationsHref={notificationsHrefFor(panel)}
-      nav={staffNavigation(panel, session.permissions).filter(item=>!hidden.some(area=>item.href==='/'+panel+'/operations/'+area))}
+      nav={staffNavigation(panel, session.permissions, hidden)}
     >
-      {children}
+      <StaffRights grants={PERMISSIONS.filter(key=>can(session.permissions,key))}>{children}</StaffRights>
     </PanelChrome>
   )
 }

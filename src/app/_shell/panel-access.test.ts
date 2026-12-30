@@ -343,6 +343,10 @@ describe("staffNavigation — the routes a person's permissions admit", () => {
       '/admin/debts',
       '/admin/installments',
       '/admin/financial-reports',
+      '/admin/operations/receivables',
+      '/admin/operations/payables',
+      '/admin/operations/expenses',
+      '/admin/operations/costs',
       '/admin/reports',
     ])
 
@@ -385,9 +389,14 @@ describe("staffNavigation — the routes a person's permissions admit", () => {
       '/admin/installments',
       '/admin/financial-reports',
       '/admin/cycles',
+      '/admin/operations/receivables',
+      '/admin/operations/payables',
+      '/admin/operations/expenses',
+      '/admin/operations/costs',
       '/admin/operations/disruptions',
       '/admin/operations/calls',
       '/admin/reports',
+      '/admin/leads',
     ])
   })
 
@@ -403,6 +412,11 @@ describe("staffNavigation — the routes a person's permissions admit", () => {
       '/admin/cycles',
       '/admin/campaigns',
       '/admin/services',
+      '/admin/operations/receivables',
+      '/admin/operations/payables',
+      '/admin/operations/expenses',
+      '/admin/operations/costs',
+      '/admin/operations/resources',
       '/admin/operations/inventory',
       '/admin/operations/suppliers',
       '/admin/operations/attendance',
@@ -412,6 +426,7 @@ describe("staffNavigation — the routes a person's permissions admit", () => {
       '/admin/staff',
       '/admin/reports',
       '/admin/settings',
+      '/admin/leads',
     ])
     // The navigation is pure: it builds a fresh array per call, so filtering for
     // one reader cannot leak into another.
@@ -419,6 +434,14 @@ describe("staffNavigation — the routes a person's permissions admit", () => {
   })
 })
 
+it('maps delegated pages to the real panel and hides revoked operations',()=>{
+ const grants=[Permission.ManageServices,Permission.ManageUsers,Permission.ManageClinicSettings,Permission.ManageCampaigns,Permission.ManageLeads,Permission.ViewAllSchedules,Permission.ViewDebts]
+ const ctx=contextFor(Role.Doctor,{granted:grants,revoked:[]})
+ const paths=hrefsOf(staffNavigation('doctor',ctx,['payables']))
+ for(const key of ['services','staff','settings','campaigns','leads','appointments','operations/expenses','operations/resources'])expect(paths).toContain('/doctor/'+key)
+ expect(paths).not.toContain('/doctor/operations/payables')
+ expect(paths.some(p=>p.startsWith('/admin'))).toBe(false)
+})
 describe('the panel the navigation and the resolver agree on', () => {
   it("answers a door's own navigation for the role that opened it, and no other", async () => {
     // `staffNavigation` takes the panel as an argument and can be asked for any

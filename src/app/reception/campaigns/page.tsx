@@ -49,7 +49,7 @@ import {
   ensureBuiltInGroups,
 } from '@/modules/audience-groups'
 import { ASSISTANT_LOW_CONFIDENCE_HINT } from '@/modules/campaign-assistant'
-import { requireStaffPanel } from '@/app/_shell/session'
+import {requireFeature} from '@/app/_shell/feature-session'
 
 import { AudienceGroupsCard, type GroupCard } from '@/app/admin/campaigns/_components/AudienceGroupsCard'
 import { CampaignsKpi } from '@/app/admin/campaigns/_components/CampaignsKpi'
@@ -112,7 +112,7 @@ export default async function ReceptionCampaignsPage({
 }: {
   readonly searchParams: PageSearchParams
 }) {
-  const session = await requireStaffPanel('reception')
+  const session = await requireFeature('campaigns')
   const ctx = session.permissions
   const params = await searchParams
   const state = asString(params[STATE_PARAM])

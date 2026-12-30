@@ -50,7 +50,7 @@ import { realClock } from '@/core/lib/clock'
 import { addLocalDays, asLocalDate, asLocalTime, fromUtcInstant, toUtcInstant } from '@/core/localization'
 
 import { CAMPAIGNS_PAGE } from '@/app/catalog'
-import { resolveAnyStaffPanel } from '@/app/_shell/session'
+import {requireFeature} from '@/app/_shell/feature-session'
 import { moduleFailureMessage } from '@/app/_shared/module-failure'
 import { readSendSettings } from '@/modules/messages'
 import {
@@ -122,7 +122,7 @@ export interface CampaignFormInput {
 export async function interpretBriefAction(
   text: string,
 ): Promise<{ readonly ok: true; readonly proposal: AssistantProposal } | FormFailure> {
-  const session = await resolveAnyStaffPanel()
+  const session = await requireFeature('campaigns')
   const result = await interpretCampaignBrief({
     brief: { text, channel: Channel.Sms },
     now: realClock(),
@@ -165,7 +165,7 @@ export async function interpretBriefAction(
 export async function previewAudienceCountAction(
   audienceGroupId: string,
 ): Promise<{ readonly ok: true; readonly count: number } | FormFailure> {
-  const session = await resolveAnyStaffPanel()
+  const session = await requireFeature('campaigns')
   try {
     const count = await runInTenantScope(session.permissions, prisma(), (tx) =>
       previewCampaignAudience({
@@ -205,7 +205,7 @@ const SAMPLE_SIZE = 5
 export async function previewAudienceSampleAction(
   audienceGroupId: string,
 ): Promise<{ readonly ok: true; readonly sample: AudienceSample } | FormFailure> {
-  const session = await resolveAnyStaffPanel()
+  const session = await requireFeature('campaigns')
   try {
     const sample = await runInTenantScope(session.permissions, prisma(), async (tx) => {
       const group = await loadAudienceGroup(tx, session.permissions.tenantId, audienceGroupId)
@@ -407,7 +407,7 @@ interface ScopeArgs {
 async function inTenantScope<T>(
   block: (args: ScopeArgs) => Promise<T>,
 ): Promise<T | { readonly ok: false; readonly message: string }> {
-  const session = await resolveAnyStaffPanel()
+  const session = await requireFeature('campaigns')
   return runInTenantScope(session.permissions, prisma(), (tx) =>
     block({ tx, ctx: session.permissions }),
   ).catch((error: unknown) => ({ ok: false, message: moduleFailureMessage(error) }) as const)
@@ -424,6 +424,7 @@ const SUCCESS = { succeeded: true } as const
  * one the caller is not looking at simply has a fresh cache for the next visit.
  */
 function revalidateCampaigns(): void {
+  revalidatePath('/doctor/campaigns')
   revalidatePath('/admin/campaigns')
   revalidatePath('/reception/campaigns')
 }

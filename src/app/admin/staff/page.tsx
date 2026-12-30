@@ -78,14 +78,14 @@ import {
   StaffRowActions,
 } from '@/app/_staff/staff-forms'
 import { OperationPermissions } from '@/app/_operations/permissions'
-import { requireStaffPanel } from '@/app/_shell/session'
+import { requireFeature } from '@/app/_shell/feature-session'
 import { ROLE_DEFAULTS } from '@/modules/roles-permissions'
 import { LEAVE_STATUS_LABELS, type StaffRow } from '@/modules/staff'
 
 export const metadata: Metadata = { title: STAFF_PAGE.title }
 
 /** The page's own route, as the pagination links to. */
-const BASE_PATH = '/admin/staff'
+const BASE_PATH = './staff'
 
 /** The two list params the page reads — the staff list's page and the leave list's. */
 const STAFF_PAGE_PARAM = 'page'
@@ -113,7 +113,7 @@ type PageSearchParams = Promise<{ readonly [key: string]: string | string[] | un
  * «کارکنان و دسترسی» — the list, the matrix, the leaves and the trail.
  */
 export default async function StaffPage({ searchParams }: { readonly searchParams: PageSearchParams }) {
-  const session = await requireStaffPanel('admin')
+  const session = await requireFeature('staff')
   const params = await searchParams
   const page = pageFromParam(params[STAFF_PAGE_PARAM])
   const leavePage = pageFromParam(params[LEAVE_PAGE_PARAM])
@@ -132,7 +132,7 @@ export default async function StaffPage({ searchParams }: { readonly searchParam
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-bold text-ink">{STAFF_PAGE.title}</h1>
-          <OperationPermissions session={session}/>
+          {session.panel==='admin'&&<OperationPermissions session={session}/>}
           <p className="text-sm text-ink-2">
             {`${toPersianDigits(data.staff.length)} ${ADMIN_STAFF.subUsers} · ${toPersianDigits(
               roleCount,

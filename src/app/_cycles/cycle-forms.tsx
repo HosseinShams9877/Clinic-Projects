@@ -34,7 +34,7 @@ import {
   type ServiceOption,
 } from '../_appointments/booking-dialog'
 
-const RECEPTION_PANEL = 'reception' as const
+import {useStaffPanel} from '@/app/_shell/use-staff-panel'
 const ADMIN_PANEL = 'admin' as const
 
 const REASON_OPTIONS = Object.entries(ABANDONMENT_REASON_LABELS).map(([value, label]) => ({
@@ -54,6 +54,7 @@ export function RecordContactDialog({
   entry: ContactListEntry
   onSuccess: () => void
 }) {
+  const RECEPTION_PANEL=useStaffPanel()
   const [nextContactAt, setNextContactAt] = useState<string | null>(null)
   const [isPending, startTransition] = useTransition()
   const titleId = useId()
@@ -219,6 +220,7 @@ export function ContactListActions({
   slotMinutes,
   onOpenContactResult,
 }: ContactListActionsProps) {
+ const RECEPTION_PANEL=useStaffPanel()
   const [pending, startTransition] = useTransition()
   const [answer, setAnswer] = useState<FormAnswer | null>(null)
   const [abandonOn, setAbandonOn] = useState(false)
@@ -386,7 +388,7 @@ function AbandonCycleDialog({
   onAnswer,
 }: {
   readonly cycleId: string
-  readonly panel: 'reception' | 'admin'
+  readonly panel: 'reception' | 'admin' | 'doctor'
   readonly onDone: () => void
   readonly onAnswer: (answer: FormAnswer | null) => void
 }) {

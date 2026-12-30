@@ -850,6 +850,12 @@ export const CAMPAIGNS_PAGE = {
   },
 } as const satisfies Record<string, unknown>
 export const ADMIN_INSTALLMENTS = {
+  confirmRemoval: 'آیا از حذف این قسط مطمئن هستید؟',
+  removeRow: 'حذف قسط',
+  recordFollow: 'ثبت پیگیری',
+  debtTotal: 'مبلغ کل بدهی',
+  fallbackCustomer: 'مشتری',
+  percentSign: '٪',
   filterInstallment: 'قسط',
   filterCheque: 'چک',
   clearFilters: 'پاک کردن فیلترها',

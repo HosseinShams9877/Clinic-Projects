@@ -10,7 +10,8 @@ import { DebtsTable } from '@/app/_debts/debts-table'
 import { clinicDebts, readDebtSettings, type DebtRow } from '@/modules/debts'
 import { paymentsThisMonth } from '@/modules/payments'
 import { Pagination, paginate, pageFromParam } from '@/app/_components/Pagination'
-import { requireStaffPanel } from '@/app/_shell/session'
+import {requireFeature} from '@/app/_shell/feature-session'
+import {can} from '@/modules/roles-permissions'
 import { DebtsKpi } from '@/app/reception/debts/_components/debts-kpi'
 import { DebtsFollowUpDateField } from '@/app/reception/debts/_components/debts-follow-up-date-field'
 
@@ -23,7 +24,7 @@ const DEFAULT_TAB: DebtsTab = 'everyone'
 type PageSearchParams = Promise<{ readonly [key: string]: string | string[] | undefined }>
 
 export default async function DoctorDebtsPage({ searchParams }: { readonly searchParams: PageSearchParams }) {
-  const session = await requireStaffPanel('doctor')
+  const session = await requireFeature('debts')
   const params = await searchParams
   const now = realClock()
   const tab = tabFromParam(params.tab)
@@ -132,7 +133,7 @@ export default async function DoctorDebtsPage({ searchParams }: { readonly searc
         <button type="submit" className="mt-5 shrink-0 rounded-xs border border-brand-300 bg-brand-50 px-4 py-[6px] text-xs font-semibold text-brand-700 hover:bg-brand-100">{DEBTS_PAGE.search.label}</button>
       </form>
 
-      <DebtsTable rows={slice as any} showActions={false} followUpsMap={followUpsMap} panel="doctor" />
+      <DebtsTable rows={slice as any} showActions={can(session.permissions,'record_payment')||can(session.permissions,'follow_up_debt')} allowPayment={can(session.permissions,'record_payment')} allowFollow={can(session.permissions,'follow_up_debt')} followUpsMap={followUpsMap} panel="doctor" />
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3 text-sm">
         <span className="text-ink-3">{`${DEBTS_PAGE.total.label} (${formatNumber(slice.length)} ${DEBTS_PAGE.total.pageRows})`}</span>

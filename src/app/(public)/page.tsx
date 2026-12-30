@@ -7,7 +7,7 @@
 import Link from 'next/link'
 import Image from 'next/image'
 
-import { prisma, runInTenantScope } from '@/core/db'
+import { prisma, runInTenantReadScope } from '@/core/db'
 import { resolveTenantId } from '@/app/_shell/tenant'
 import { PublicCardImage } from '@/app/_public/card-image'
 import { Icon } from '@/core/components/icons'
@@ -297,7 +297,7 @@ function SectionHeader({
 async function readHome(tenantId: Awaited<ReturnType<typeof resolveTenantId>>) {
   if (tenantId === null) return { services: [], doctors: [], gallery: [], clinic: null }
 
-  return runInTenantScope({ tenantId, clinicId: null, role: 'public', userId: 'public' }, prisma(), async (tx) => {
+  return runInTenantReadScope({ tenantId, clinicId: null, role: 'public', userId: 'public' }, prisma(), async (tx) => {
     const [services, doctors, gallery, clinic] = await Promise.all([
       publicServices(tx, tenantId),
       publicDoctors(tx, tenantId),

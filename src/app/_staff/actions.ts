@@ -55,11 +55,11 @@ import { removeFile, storeFile, type StoredFile } from '@/modules/storage'
 
 import { moduleFailureMessage } from '@/app/_shared/module-failure'
 import { STAFF_PAGE } from '@/app/catalog'
-import type { Panel } from '@/app/_shell/navigation'
-import { resolveStaffPanel } from '@/app/_shell/session'
+
+import {requireFeature} from '@/app/_shell/feature-session'
 
 /** The staff page's own panel, which the manager column holds. */
-const STAFF_PANEL: Panel = 'admin'
+
 
 /** The answer every form reads: a done, or a sentence about why it was not done. */
 export type ActionResult = { readonly ok: true } | { readonly ok: false; readonly message: string }
@@ -146,7 +146,7 @@ export async function updateMembershipPermissionsAction(
   membershipId: string,
   input: PermissionsInput,
 ): Promise<ActionResult> {
-  const session = await resolveStaffPanel(STAFF_PANEL)
+  const session = await requireFeature('staff')
   const [granted, revoked] = asPermissions(input)
 
   const result = await runInTenantScope(session.permissions, prisma(), async (tx) => {
@@ -343,7 +343,7 @@ export async function uploadStaffAvatarAction(
   membershipId: string,
   input: StaffAvatarInput,
 ): Promise<UploadResult> {
-  const session = await resolveStaffPanel(STAFF_PANEL).catch(() => null)
+  const session = await requireFeature('staff').catch(() => null)
   if (session === null) {
     return { ok: false, message: STAFF_PAGE.errors.sessionExpired }
   }
@@ -406,7 +406,7 @@ export async function uploadStaffAvatarAction(
 async function inTenantScope<T>(
   block: (args: ScopeArgs) => Promise<T>,
 ): Promise<T | { readonly ok: false; readonly message: string }> {
-  const session = await resolveStaffPanel(STAFF_PANEL)
+  const session = await requireFeature('staff')
   return runInTenantScope(session.permissions, prisma(), (tx) =>
     block({ tx, ctx: session.permissions }),
   ).catch((error: unknown) => ({ ok: false as const, message: moduleFailureMessage(error) }))
@@ -414,7 +414,7 @@ async function inTenantScope<T>(
 
 /** The staff page and the two surfaces a membership change reaches. */
 function revalidateStaff(): void {
-  revalidatePath('/admin/staff')
+  for(const panel of ['admin','doctor','reception']) revalidatePath('/'+panel+'/staff')
   revalidatePath('/reception/appointments')
 }
 

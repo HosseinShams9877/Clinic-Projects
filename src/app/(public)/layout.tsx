@@ -26,6 +26,9 @@ import { PUBLIC_LAYOUT, type PublicNavLink } from '@/modules/public-site'
 import { PublicHeader } from '@/app/_public/header'
 import { PublicFooter } from '@/app/_public/footer'
 
+// Tenant content and availability are resolved per request, never during deployment.
+export const dynamic = 'force-dynamic'
+
 export const metadata: Metadata = {
   title: { default: PUBLIC_LAYOUT.title.default, template: PUBLIC_LAYOUT.title.template },
   description: PUBLIC_LAYOUT.description,

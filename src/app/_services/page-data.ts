@@ -18,11 +18,7 @@
  *
  * ## Why the doctor options come from `staff`
  *
- * The checkboxes name the tenant's own doctors, and the `staff` module's `listStaff`
- * is its own read of them. The page's caller holds the manager column, which carries
- * `manage_users` as well as `manage_services`, so the read is permitted by the
- * permission the surface already resolved — and a reader that holds one without the
- * other is a reader the catalogue's own permission gate speaks to first.
+ * The tenant-wide catalogue only needs the restricted serviceDoctors projection.
  *
  * ## What is deliberately not here
  *
@@ -35,12 +31,8 @@
 import type { TenantContext } from '@/core/tenant'
 import type { TransactionClient } from '@/core/db/scope'
 
-import {
-  listServices,
-  type ServiceRow,
-} from '@/modules/services'
-import { listStaff } from '@/modules/staff'
-import { Role } from '@/core/constants'
+import { listServices, type ServiceRow } from '@/modules/services'
+import { serviceDoctors } from '@/modules/staff'
 
 /** One doctor the assignment checkboxes offer. */
 export interface ServiceDoctorOption {
@@ -90,7 +82,10 @@ export async function loadServicesCatalogue(args: {
     listServices({ tx: args.tx, ctx: args.ctx, category: args.category, includeInactive: true }),
     args.tx.serviceDoctor.findMany({
       where: { tenantId: args.ctx.tenantId },
-      select: { serviceId: true, doctor: { select: { id: true, firstName: true, lastName: true } } },
+      select: {
+        serviceId: true,
+        doctor: { select: { id: true, firstName: true, lastName: true } },
+      },
     }),
     loadDoctorOptions(args.tx, args.ctx),
   ])
@@ -122,20 +117,14 @@ export async function loadServicesCatalogue(args: {
 
 /**
  * The tenant's own doctors, as the assignment checkboxes offer them.
- *
- * `listStaff` is the `staff` module's own read and returns the membership's person,
- * which is the id the column stores; the filter to doctors is here because the
- * catalogue's question — «پزشکان مجاز» — is this surface's and not the staff list's.
  */
 export async function loadDoctorOptions(
   tx: TransactionClient,
   ctx: TenantContext,
 ): Promise<readonly ServiceDoctorOption[]> {
-  const staff = await listStaff({ tx, ctx })
-  return staff
-    .filter((row) => row.role === Role.Doctor && row.isActive)
-    .map((row) => ({
-      value: row.userId,
-      label: [row.user.firstName, row.user.lastName].filter(Boolean).join(' '),
-    }))
+  const staff = await serviceDoctors(tx, ctx)
+  return staff.map((row) => ({
+    value: row.userId,
+    label: [row.user.firstName, row.user.lastName].filter(Boolean).join(' '),
+  }))
 }

@@ -1,3 +1,4 @@
+import {can} from '@/modules/roles-permissions'
 // src/app/doctor/customers/page.tsx
 
 /**
@@ -13,7 +14,7 @@ import { loadCustomersList } from '@/app/_customers/page-data'
 import { CustomersTable } from '@/app/_customers/customers-table'
 import { CustomerSearchForm, CUSTOMER_QUERY_PARAM } from '@/app/_customers/customers-search'
 import { Pagination, paginate, pageFromParam } from '@/app/_components/Pagination'
-import { requireStaffPanel } from '@/app/_shell/session'
+import { requireFeature } from '@/app/_shell/feature-session'
 
 export const metadata: Metadata = { title: CUSTOMERS_PAGE.doctor.title }
 
@@ -26,13 +27,14 @@ export default async function DoctorCustomersPage({
 }: {
   readonly searchParams: PageSearchParams
 }) {
-  const session = await requireStaffPanel('doctor')
+  const session = await requireFeature('customers')
+  const all = can(session.permissions, 'view_all_customers')
   const params = await searchParams
   const query = asString(params[CUSTOMER_QUERY_PARAM])
   const page = pageFromParam(params.page)
 
   const data = await runInTenantScope(session.permissions, prisma(), (tx) =>
-    loadCustomersList({ tx, ctx: session.permissions, scope: 'own', query }),
+    loadCustomersList({ tx, ctx: session.permissions, scope: can(session.permissions,'view_all_customers')?'all':'own', query }),
   )
 
   const { slice, totalPages } = paginate(data.rows, page)
@@ -47,8 +49,8 @@ export default async function DoctorCustomersPage({
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-3">
-        <h1 className="text-2xl font-bold text-ink">{CUSTOMERS_PAGE.doctor.title}</h1>
-        <p className="text-sm text-ink-2">{CUSTOMERS_PAGE.doctor.lead}</p>
+        <h1 className="text-2xl font-bold text-ink">{all ? CUSTOMERS_PAGE.admin.title : CUSTOMERS_PAGE.doctor.title}</h1>
+        {!all && <p className="text-sm text-ink-2">{CUSTOMERS_PAGE.doctor.lead}</p>}
       </div>
 
       <CustomerSearchForm query={query} basePath={BASE_PATH} />

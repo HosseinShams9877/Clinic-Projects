@@ -124,7 +124,12 @@ interface BookingValues {
   readonly lastName: string
 }
 
+import {useRight} from '@/app/_shell/staff-rights'
 export function BookingDialog(props: BookingDialogProps) {
+  const allowed=useRight('manage_appointments')
+  return allowed?<BookingControl {...props}/>:null
+}
+function BookingControl(props:BookingDialogProps){
   const [open, setOpen] = useState(false)
   const [step, setStep] = useState<Step>(1)
   const [values, setValues] = useState<BookingValues>(emptyValues(props))

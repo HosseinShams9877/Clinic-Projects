@@ -65,8 +65,11 @@ import { TaskCartable, type TaskRow } from './_components/task-cartable'
 
 export const metadata: Metadata = { title: PANEL_HOMES.reception }
 
+import {can} from '@/modules/roles-permissions'
+import {mayOpen} from '@/app/_shell/features'
 export default async function DeskPage() {
   const session = await requireStaffPanel('reception')
+  const schedules=mayOpen(session.permissions,'appointments')
   const now = realClock()
   const today = todayLocalDate(now)
 
@@ -75,11 +78,11 @@ export default async function DeskPage() {
     prisma(),
     async (tx) => {
       const [dayAppointments, unrecorded, reminders, debtBuckets, windows] = await Promise.all([
-        clinicDay({ tx, ctx: session.permissions, clinicId: null, localDate: today }),
-        unrecordedCartable({ tx, tenantId: session.tenantId }),
-        todaysReminders(tx, session.tenantId, now),
-        debtContactList({ tx, ctx: session.permissions, now }),
-        doctorWindowsOnDay({ tx, tenantId: session.tenantId, clinicId: null, weekday: jalaliWeekday(today) }),
+        schedules?clinicDay({ tx, ctx: session.permissions, clinicId: session.permissions.clinicId, localDate: today }):[],
+        schedules?unrecordedCartable({ tx, tenantId: session.tenantId }):[],
+        schedules?todaysReminders(tx, session.tenantId, now):[],
+        can(session.permissions,'view_debts')?debtContactList({ tx, ctx: session.permissions, now }):{overdue30:[],overdue7:[],overdue:[],dueSoon:[]},
+        schedules?doctorWindowsOnDay({ tx, tenantId: session.tenantId, clinicId: session.permissions.clinicId, weekday: jalaliWeekday(today) }):[],
       ])
 
       // ── The KPI numbers ─────────────────────────────────────────────────

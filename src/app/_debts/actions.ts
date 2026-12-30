@@ -9,6 +9,7 @@ import { PaymentMethod, PaymentKind, isMember } from '@/core/constants'
 import { ValidationError } from '@/core/types'
 import { recordFollowUp, rescheduleDueDate, readDebtSettings } from '@/modules/debts'
 import type { Panel } from '@/app/_shell/navigation'
+import {requirePermission} from '@/modules/roles-permissions'
 import { resolveStaffPanel } from '@/app/_shell/session'
 import { withOverrideTokens, stripOverrideTokens } from '@/app/_payments/installment-overrides'
 import { moduleFailureMessage } from '../_shared/module-failure'
@@ -46,16 +47,21 @@ interface ScopeArgs {
 
 async function inTenantScope<T>(
   panel: Panel,
+  target: {appointmentId?:string,installmentId?:string,follow:boolean},
   block: (args: ScopeArgs) => Promise<T>,
 ): Promise<T | { readonly ok: false; readonly message: string }> {
   const session = await resolveStaffPanel(panel)
-  return runInTenantScope(session.permissions, prisma(), (tx) =>
-    block({
+  return runInTenantScope(session.permissions, prisma(), async(tx) =>{
+    const ctx=session.permissions
+    requirePermission(ctx,target.follow?'follow_up_debt':'record_payment')
+    if(!target.appointmentId&&!target.installmentId)throw new Error('INVALID_RECORD')
+    await tx.appointment.findFirstOrThrow({where:{tenantId:ctx.tenantId,...(target.appointmentId?{id:target.appointmentId}:{installments:{some:{id:target.installmentId!}}}),...(ctx.role==='DOCTOR'?{doctorId:ctx.userId}:{}),...(ctx.clinicId?{clinicId:ctx.clinicId}:{})},select:{id:true}})
+    return block({
       tx,
       ctx: session.permissions,
       tenantId: session.tenantId,
       userId: session.permissions.userId,
-    }),
+    })},
   ).catch((error: unknown) => {
     console.error('\n\n🚨 [Error in inTenantScope] 🚨\n', error, '\n\n')
     return { ok: false, message: moduleFailureMessage(error) } as const
@@ -121,7 +127,7 @@ export async function recordPaymentAction(
   const amountBigInt = asAmount(input.amount)
   const discountBigInt = asAmount(input.discountAmount)
 
-  const result = await inTenantScope(panel, async ({ tx, ctx, tenantId }) => {
+  const result = await inTenantScope(panel, {appointmentId,follow:false}, async ({ tx, ctx, tenantId }) => {
     const now = realClock()
 
     const appointment = await tx.appointment.findUnique({
@@ -237,7 +243,7 @@ export async function recordPaymentWithInstallmentsAction(
   const amountBigInt = asAmount(input.amount)
   const discountBigInt = asAmount(input.discountAmount || '0')
 
-  const result = await inTenantScope(panel, async ({ tx, ctx, tenantId }) => {
+  const result = await inTenantScope(panel, {appointmentId,follow:false}, async ({ tx, ctx, tenantId }) => {
     const now = realClock()
     const settings = await readDebtSettings(tx, tenantId)
 
@@ -475,7 +481,7 @@ export async function recordFollowUpWithDetailsAction(
     createReminder: boolean
   }
 ): Promise<ActionResult> {
-  const result = await inTenantScope(panel, async ({ tx, ctx, tenantId }) => {
+  const result = await inTenantScope(panel, {appointmentId,follow:true}, async ({ tx, ctx, tenantId }) => {
     const now = realClock()
 
     const resultLabels: Record<string, string> = {
@@ -540,7 +546,7 @@ export async function recordFollowUpAction(
     }
   }
 
-  const result = await inTenantScope(panel, async ({ tx, ctx, tenantId }) => {
+  const result = await inTenantScope(panel, {appointmentId,follow:true}, async ({ tx, ctx, tenantId }) => {
     await recordFollowUp({
       tx,
       ctx,
@@ -562,7 +568,7 @@ export async function rescheduleDueDateAction(
   appointmentId: string,
   input: RescheduleInput,
 ): Promise<ActionResult> {
-  const result = await inTenantScope(panel, async ({ tx, ctx, tenantId }) => {
+  const result = await inTenantScope(panel, {appointmentId,follow:true}, async ({ tx, ctx, tenantId }) => {
     await rescheduleDueDate({
       tx,
       ctx,
@@ -587,7 +593,7 @@ export async function recordInstallmentPaymentAction(
   if (input.method === 'POS' || input.method === 'CARD_TO_CARD') dbMethod = 'CARD'
   const paymentAmount = asAmount(input.amount)
 
-  const result = await inTenantScope(panel, async ({ tx, ctx, tenantId, userId }) => {
+  const result = await inTenantScope(panel, {installmentId,follow:false}, async ({ tx, ctx, tenantId, userId }) => {
     const currentInstallment = await tx.installment.findUnique({
       where: { id: installmentId, tenantId },
       include: { appointment: { select: { customerId: true } } }
@@ -667,7 +673,7 @@ export async function updateInstallmentAction(
   installmentId: string,
   input: { newDueDate: string; newAmount: string }
 ): Promise<ActionResult> {
-  const result = await inTenantScope(panel, async ({ tx, tenantId }) => {
+  const result = await inTenantScope(panel, {installmentId,follow:false}, async ({ tx, tenantId }) => {
     const amountBigInt = asAmount(input.newAmount)
 
     const currentInst = await tx.installment.findUnique({
@@ -705,7 +711,7 @@ export async function updateFutureInstallmentsAction(
   currentSequence: number,
   input: { newAmount: string; newIntervalMonths: number }
 ): Promise<ActionResult> {
-  const result = await inTenantScope(panel, async ({ tx, tenantId }) => {
+  const result = await inTenantScope(panel, {appointmentId,follow:false}, async ({ tx, tenantId }) => {
     const amountBigInt = asAmount(input.newAmount)
     const settings = await readDebtSettings(tx, tenantId)
     
@@ -739,7 +745,7 @@ export async function deleteInstallmentAction(
   panel: Panel,
   installmentId: string
 ): Promise<ActionResult> {
-  const result = await inTenantScope(panel, async ({ tx, tenantId }) => {
+  const result = await inTenantScope(panel, {installmentId,follow:false}, async ({ tx, tenantId }) => {
     const inst = await tx.installment.findUnique({ where: { id: installmentId, tenantId } })
     if (!inst) return SUCCESS
     

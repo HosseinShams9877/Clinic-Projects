@@ -10,7 +10,7 @@ import { Permission } from '@/core/constants'
 import { toPersianDigits } from '@/core/localization'
 import { cx } from '@/core/lib'
 
-import { requireStaffPanel } from '@/app/_shell/session'
+import { requireFeature } from '@/app/_shell/feature-session'
 import {
   BookingForm,
   ClinicImagesForm,
@@ -49,7 +49,7 @@ export default async function SettingsPage({
 }: {
   readonly searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
-  const session = await requireStaffPanel('admin')
+  const session = await requireFeature('settings')
   requirePermission(session.permissions, Permission.ManageClinicSettings)
 
   const params = await searchParams
@@ -72,7 +72,7 @@ export default async function SettingsPage({
           return (
             <Link
               key={each}
-              href={`/admin/settings?tab=${each}`}
+              href={`${session.basePath}?tab=${each}`}
               aria-current={active ? 'page' : undefined}
               className={cx(
                 'shrink-0 rounded-xs border px-3 py-[6px] text-xs font-semibold no-underline',

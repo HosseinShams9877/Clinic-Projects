@@ -50,7 +50,7 @@ import { ACQUISITION_SOURCE_LABELS } from '@/modules/customers'
 import { AcquisitionSource } from '@/core/constants'
 
 /** The panel the desk's three writers resolve, which is the caller's own. */
-const PANEL = 'reception' as const
+import {useStaffPanel} from '@/app/_shell/use-staff-panel'
 
 /** The sources the lead form's select offers, from the module's own closed set. */
 const SOURCE_OPTIONS = Object.keys(AcquisitionSource).map((key) => ({
@@ -70,6 +70,7 @@ const SOURCE_OPTIONS = Object.keys(AcquisitionSource).map((key) => ({
 export function NewLeadDialog() {
   const [open, setOpen] = useState(false)
   const [pending, startTransition] = useTransition()
+  const PANEL=useStaffPanel()
   const [answer, setAnswer] = useState<FormAnswer | null>(null)
   const titleId = useId()
 
@@ -189,6 +190,7 @@ export interface LeadRowActionsProps {
  */
 export function LeadRowActions({ leadId, status }: LeadRowActionsProps) {
   const [pending, startTransition] = useTransition()
+  const PANEL=useStaffPanel()
   const [answer, setAnswer] = useState<FormAnswer | null>(null)
   const [askingLost, setAskingLost] = useState(false)
   const [followUpOn, setFollowUpOn] = useState(false)
@@ -224,7 +226,7 @@ export function LeadRowActions({ leadId, status }: LeadRowActionsProps) {
         >
           {LEADS_PAGE.actions.followUp}
         </Button>
-        <Link href={`/reception/appointments`} label={LEADS_PAGE.actions.book} icon="appointment" />
+        <Link href={`/${PANEL}/appointments`} label={LEADS_PAGE.actions.book} icon="appointment" />
 
         {askingLost ? (
           <span className="flex items-center gap-2">

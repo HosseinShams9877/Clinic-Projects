@@ -23,7 +23,7 @@ const DEBT_COLUMNS = [
 
 export function DebtsTable({
   rows,
-  showActions,
+  showActions,allowPayment=showActions,allowFollow=showActions,
   paymentOptions,
   followUpsMap,
   panel,
@@ -31,6 +31,8 @@ export function DebtsTable({
 }: {
   rows: readonly DebtRow[]
   showActions: boolean
+  allowPayment?:boolean
+  allowFollow?:boolean
   paymentOptions?: any
   followUpsMap?: any
   panel: 'admin' | 'reception' | 'doctor'
@@ -148,18 +150,16 @@ export function DebtsTable({
                     {/* 👈 شرط showActions برای مخفی کردن دکمه‌ها از چشم پزشک */}
                     {showActions ? (
                       <div className="flex flex-row items-center gap-1.5 flex-nowrap">
-                        <button 
-                          onClick={() => setSelectedFollowUpRow(row)}
+                        {allowFollow&&<button onClick={()=>setSelectedFollowUpRow(row)}
                           className="rounded-full border border-line-2 bg-surface px-2.5 py-1 text-[11px] font-semibold text-ink-2 hover:bg-surface-2 transition-colors whitespace-nowrap shadow-sm"
                         >
                           پیگیری
-                        </button>
-                        <button
-                          onClick={() => setSelectedPaymentRow(row)}
+                        </button>}
+{allowPayment&&<button onClick={()=>setSelectedPaymentRow(row)}
                           className="rounded-full bg-brand px-2.5 py-1 text-[11px] font-semibold text-ink-inverse hover:opacity-90 transition-opacity whitespace-nowrap shadow-sm"
                         >
                           ثبت پرداخت
-                        </button>
+                        </button>}
                       </div>
                     ) : (
                       <span className="text-xs text-ink-3">—</span>

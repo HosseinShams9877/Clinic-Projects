@@ -1,6 +1,8 @@
 import { copy } from '@/app/_operations/catalog'
 import { randomUUID } from 'node:crypto'
 import { restricted } from './permissions'
+import { reconcileAllocations } from './resources'
+import { titles, operationGate } from './catalog'
 import { notFound } from 'next/navigation'
 import { requireStaffPanel, type PanelSession } from '@/app/_shell/session'
 import { can } from '@/modules/roles-permissions'
@@ -11,9 +13,10 @@ import { access, type Staff, type Area, type Row, type Options, type Data } from
 import { check } from './rules'
 
 export async function authorize(panel: Staff, area: Area) {
-  if (!Object.hasOwn(access, panel) || !Object.hasOwn(access[panel], area)) notFound()
+  if (!Object.hasOwn(access, panel) || !Object.hasOwn(titles, area)) notFound()
   const session = await requireStaffPanel(panel)
-  if (!can(session.permissions, access[panel][area]!)) notFound()
+  const gate = operationGate(panel, area)
+  if (gate && !can(session.permissions, gate)) notFound()
   if ((await restricted(session)).includes(area)) notFound()
   return session
 }
@@ -38,7 +41,15 @@ export async function load(
         })
   const scope = area === 'cms' ? 'site' : branch || clinics[0]?.id || ''
   check((scope === 'site' && area === 'cms') || clinics.some((c) => c.id === scope), copy.noBranch)
-  const where = { tenantId, scope, area: stock ? 'inventory' : area }
+  const where = {
+    tenantId,
+    scope,
+    area: stock
+      ? 'inventory'
+      : ['receivables', 'payables', 'expenses', 'costs'].includes(area)
+        ? 'ledger'
+        : area,
+  }
   const now = realClock()
   const { localDate: today, localTime: time } = fromUtcInstant(now)
   const records = await tx.operationRecord.findMany({
@@ -49,6 +60,14 @@ export async function load(
   const rows: Row[] = records
     .filter((r) => r.kind !== 'version')
     .map((r) => ({ ref: r.ref, kind: r.kind, data: JSON.parse(r.payload) as Data }))
+  if (area === 'resources') {
+    await reconcileAllocations(
+      tx,
+      tenantId,
+      scope,
+      rows.filter((r) => r.kind === 'allocation').map((r) => r.data),
+    )
+  }
   const options: Options = {}
   if (area === 'cms' && panel === 'admin') {
     const revisions = await tx.operationRecord.findMany({
@@ -96,7 +115,13 @@ export async function load(
       ].join(' • '),
     }))
   }
-  if (area === 'attendance' || contact) {
+  if (
+    area === 'attendance' ||
+    area === 'expenses' ||
+    area === 'costs' ||
+    area === 'resources' ||
+    contact
+  ) {
     const staff = await tx.membership.findMany({
       where: {
         tenantId,
@@ -172,6 +197,18 @@ export async function load(
     id: ref,
     label: [label('person', d.person!), d.day, d.start, d.end].join(' • '),
   }))
+  const resources =
+    area === 'calls'
+      ? (
+          await tx.operationRecord.findMany({
+            where: { tenantId, scope, area: 'resources', kind: 'resource' },
+            select: { ref: true, payload: true },
+          })
+        ).map((r) => ({ ref: r.ref, data: JSON.parse(r.payload) as Data }))
+      : list('resource')
+  options.resource = resources
+    .filter((r) => r.data.enabled === copy.active)
+    .map((r) => ({ id: r.ref, label: r.data.name! }))
   async function lock(expected: number) {
     check(expected === version, copy.stale)
     if (!version)

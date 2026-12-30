@@ -6,7 +6,7 @@ import {Published} from '@/app/_operations/published'
  * catalog. The picture is optional.
  */
 
-import { prisma, runInTenantScope } from '@/core/db'
+import { prisma, runInTenantReadScope } from '@/core/db'
 import { resolveTenantId } from '@/app/_shell/tenant'
 import { Icon } from '@/core/components/icons'
 import { toPersianDigits } from '@/core/localization'
@@ -96,7 +96,7 @@ async function readAboutImage(
   tenantId: Awaited<ReturnType<typeof resolveTenantId>>,
 ): Promise<string | null> {
   if (tenantId === null) return null
-  const images = await runInTenantScope(
+  const images = await runInTenantReadScope(
     { tenantId, clinicId: null, role: 'public', userId: 'public' },
     prisma(),
     (tx) => publicClinicImages(tx, tenantId),

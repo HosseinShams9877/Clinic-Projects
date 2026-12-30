@@ -68,9 +68,9 @@ export async function customerLedger(args: {
   return { balance, paid }
 }
 
-export async function listInstallments(tx: TransactionClient, tenantId: string) {
+export async function listInstallments(tx: TransactionClient, tenantId: string, doctorId?:string,clinicId?:string|null) {
   const rows = await tx.installment.findMany({
-    where: { tenantId },
+    where: {tenantId,...(doctorId||clinicId?{appointment:{...(doctorId?{doctorId}:{}),...(clinicId?{clinicId}:{})}}:{})},
     select: {
       id: true,
       appointmentId: true,

@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import { prisma, runInTenantScope } from '@/core/db'
-import { requireStaffPanel } from '@/app/_shell/session'
+import {requireFeature} from '@/app/_shell/feature-session'
 import { realClock } from '@/core/lib/clock'
 import { ADMIN_FINANCIAL_REPORTS } from '@/app/catalog'
 import { loadFinancialReportData } from '@/app/_financial-reports/report-data'
@@ -13,7 +13,7 @@ export default async function DoctorFinancialReportsPage({
 }: {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>
 }) {
-  const session = await requireStaffPanel('doctor')
+  const session = await requireFeature('financial-reports')
   const params = await searchParams
 
   const q = typeof params.q === 'string' ? params.q : ''

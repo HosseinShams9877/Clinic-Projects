@@ -72,7 +72,7 @@ import {
   ensureBuiltInGroups,
 } from '@/modules/audience-groups'
 import { ASSISTANT_LOW_CONFIDENCE_HINT } from '@/modules/campaign-assistant'
-import { requireStaffPanel } from '@/app/_shell/session'
+import { requireFeature } from '@/app/_shell/feature-session'
 
 import { AudienceGroupsCard, type GroupCard } from './_components/AudienceGroupsCard'
 import { CampaignsKpi } from './_components/CampaignsKpi'
@@ -96,7 +96,7 @@ export const metadata: Metadata = { title: CAMPAIGNS_PAGE.title }
 export const dynamic = 'force-dynamic'
 
 /** The page's own route, as the chips, the pagination and the wizard's close link to. */
-const BASE_PATH = '/admin/campaigns'
+
 
 /** The three search params the page reads, as the framework hands them. */
 const STATE_PARAM = 'state'
@@ -155,7 +155,8 @@ export default async function AdminCampaignsPage({
 }: {
   readonly searchParams: PageSearchParams
 }) {
-  const session = await requireStaffPanel('admin')
+  const session = await requireFeature('campaigns')
+  const BASE_PATH=session.basePath
   const ctx = session.permissions
   const params = await searchParams
   const state = asString(params[STATE_PARAM])

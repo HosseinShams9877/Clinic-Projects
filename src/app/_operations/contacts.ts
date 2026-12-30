@@ -15,6 +15,7 @@ import type { TransactionClient } from '@/core/db'
 import type { PanelSession } from '@/app/_shell/session'
 import type { Store } from './store'
 import { check, parse, minute, overlaps } from './rules'
+import { reserveResource } from './resources'
 import type { Data } from './catalog'
 const active = ['ACTIVE', 'DUE', 'AT_RISK']
 export async function reserve(
@@ -102,7 +103,7 @@ export async function reserve(
     source: ctx ? 'RECEPTION' : 'WEBSITE',
     cycleId: cycle.id,
   }
-  return ctx
+  const booked = await (ctx
     ? bookAppointment({ ...args, ctx })
     : bookPublicAppointment({
         ...args,
@@ -113,7 +114,19 @@ export async function reserve(
           clinicId: asClinicId(scope),
           overrides: { granted: [], revoked: [] },
         },
-      })
+      }))
+  await reserveResource(
+    tx,
+    tenantId,
+    scope,
+    event,
+    day,
+    time,
+    service.durationMinutes,
+    booked.id,
+    ctx?.userId || d.target!,
+  )
+  return booked
 }
 export async function contacts(
   s: Store,

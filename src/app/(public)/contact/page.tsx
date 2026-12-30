@@ -19,7 +19,7 @@ import {Published} from '@/app/_operations/published'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 
-import { prisma, runInTenantScope, unscopedPrisma } from '@/core/db'
+import { prisma, runInTenantReadScope, unscopedPrisma } from '@/core/db'
 import { formatPhone } from '@/core/localization'
 import { resolveTenantId } from '@/app/_shell/tenant'
 import type { TenantId } from '@/core/types'
@@ -116,7 +116,7 @@ function InfoRow({
 }
 
 async function readServices(tenantId: TenantId): Promise<readonly PublicService[]> {
-  return runInTenantScope({ tenantId, clinicId: null, role: 'public', userId: 'public' }, prisma(), (tx) =>
+  return runInTenantReadScope({ tenantId, clinicId: null, role: 'public', userId: 'public' }, prisma(), (tx) =>
     publicServices(tx, tenantId),
   )
 }

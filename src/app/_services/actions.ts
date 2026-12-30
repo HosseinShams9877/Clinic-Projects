@@ -74,11 +74,11 @@ import { removeFile, storeFile, type StoredFile } from '@/modules/storage'
 
 import { moduleFailureMessage } from '@/app/_shared/module-failure'
 import { SERVICES_PAGE } from '@/app/catalog'
-import type { Panel } from '@/app/_shell/navigation'
-import { resolveStaffPanel } from '@/app/_shell/session'
+
+import {requireFeature} from '@/app/_shell/feature-session'
 
 /** The catalogue's own panel, which the manager column holds. */
-const SERVICES_PANEL: Panel = 'admin'
+
 
 /**
  * The form is a Toman surface and the column is Rial, so every money field this file
@@ -283,7 +283,7 @@ export async function uploadServiceImageAction(
   serviceId: string,
   input: ServiceImageInput,
 ): Promise<UploadResult> {
-  const session = await resolveStaffPanel(SERVICES_PANEL).catch(() => null)
+  const session = await requireFeature('services').catch(() => null)
   if (session === null) {
     return { ok: false, message: SERVICES_PAGE.errors.sessionExpired }
   }
@@ -346,7 +346,7 @@ export async function uploadServiceImageAction(
 async function inTenantScope<T>(
   block: (args: ScopeArgs) => Promise<T>,
 ): Promise<T | { readonly ok: false; readonly message: string }> {
-  const session = await resolveStaffPanel(SERVICES_PANEL)
+  const session = await requireFeature('services')
   return runInTenantScope(session.permissions, prisma(), (tx) =>
     block({ tx, ctx: session.permissions }),
   ).catch((error: unknown) => ({ ok: false, message: moduleFailureMessage(error) }) as const)
@@ -377,7 +377,7 @@ const FAILED = { succeeded: false } as const
  * request; the two paths here are the two the manager and the desk are looking at.
  */
 function revalidateCatalogue(): void {
-  revalidatePath('/admin/services')
+  for(const panel of ['admin','doctor','reception']) revalidatePath('/'+panel+'/services')
   revalidatePath('/reception/appointments')
 }
 
