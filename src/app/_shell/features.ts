@@ -23,4 +23,3 @@ export function mayOpen(ctx: TenantContext, key: Feature) {
   }
   return features[key].some((p) => can(ctx, p))
 }
-export const privilegedFeatures = ['services', 'settings', 'staff', 'campaigns', 'leads'] as const

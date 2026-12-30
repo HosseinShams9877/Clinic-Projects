@@ -37,6 +37,14 @@ export const PANEL_SCOPE = {
   account: 'نوبت‌های خود، دوره‌های درمان، پرداخت‌ها و پرونده خودتان.',
 } as const satisfies Record<string, string>
 
+export const NAV_GROUPS = {
+  finance: 'حسابداری',
+  outreach: 'ارتباط با مشتریان',
+  resources: 'انبار و تجهیزات',
+  team: 'پرسنل',
+  clinic: 'مدیریت کلینیک',
+} as const
+
 export const NAV_LABELS = {
   desk: 'میز کار امروز',
   appointments: `نوبت${ZWNJ}ها`,

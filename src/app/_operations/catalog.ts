@@ -56,13 +56,6 @@ export const access: Record<Staff, Partial<Record<Area, P>>> = {
   },
   doctor: { inventory: P.ViewOwnSchedule },
 }
-export const menu = (panel: Staff) =>
-  Object.entries(access[panel]).map(([key, permission]) => ({
-    label: titles[key as Area],
-    permission,
-    href: '/' + panel + '/operations/' + key,
-    icon: 'reports' as const,
-  }))
 export const allAreas = Object.keys(titles) as Area[]
 export function initialRestrictions(panel: Staff) {
   return allAreas.filter((k) => !Object.hasOwn(access[panel], k))

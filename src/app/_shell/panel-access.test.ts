@@ -302,7 +302,12 @@ describe("resolveStaffPanel — the door reads the role, and not the permissions
 describe("staffNavigation — the routes a person's permissions admit", () => {
   it("offers a doctor their own schedule, consumption, customers and cycles without accounting", async () => {
     const nav = staffNavigation('doctor', contextFor(Role.Doctor))
-    expect(hrefsOf(nav)).toEqual(['/doctor', '/doctor/operations/inventory','/doctor/customers', '/doctor/cycles'])
+    expect(hrefsOf(nav)).toEqual([
+      '/doctor',
+      '/doctor/customers',
+      '/doctor/cycles',
+      '/doctor/operations/inventory',
+    ])
 
     // The accounting group is dropped whole, because every child gates on
     // `view_debts` and the doctor's column does not carry it — a group whose
@@ -317,7 +322,10 @@ describe("staffNavigation — the routes a person's permissions admit", () => {
     // Everything else the admin shell names gates on a permission the doctor's
     // column lacks, which is the route level's answering of the same question.
     const nav = staffNavigation('admin', contextFor(Role.Doctor))
-    expect(hrefsOf(nav)).toEqual(['/admin', '/admin/reports'])
+    expect(hrefsOf(nav)).toEqual([
+      '/admin',
+      '/admin/reports',
+    ])
   })
 
   it("admits a doctor's granted view_debts to the accounting group, and only there", async () => {
@@ -327,12 +335,12 @@ describe("staffNavigation — the routes a person's permissions admit", () => {
     const nav = staffNavigation('doctor', ctx)
     expect(hrefsOf(nav)).toEqual([
       '/doctor',
-      '/doctor/operations/inventory',
       '/doctor/customers',
       '/doctor/cycles',
       '/doctor/debts',
       '/doctor/installments',
       '/doctor/financial-reports',
+      '/doctor/operations/inventory',
     ])
 
     // The same grant admits the accounting group on the admin navigation too —
@@ -342,10 +350,10 @@ describe("staffNavigation — the routes a person's permissions admit", () => {
       '/admin',
       '/admin/debts',
       '/admin/installments',
-      '/admin/financial-reports',
       '/admin/operations/receivables',
       '/admin/operations/payables',
       '/admin/operations/expenses',
+      '/admin/financial-reports',
       '/admin/operations/costs',
       '/admin/reports',
     ])
@@ -362,17 +370,17 @@ describe("staffNavigation — the routes a person's permissions admit", () => {
     const nav = staffNavigation('reception', contextFor(Role.Secretary))
     expect(hrefsOf(nav)).toEqual([
       '/reception/desk',
-      '/reception/operations/attendance',
-      '/reception/operations/disruptions',
-      '/reception/operations/calls',
-      '/reception/operations/cms',
       '/reception/appointments',
+      '/reception/customers',
+      '/reception/cycles',
       '/reception/debts',
       '/reception/installments',
       '/reception/financial-reports',
-      '/reception/cycles',
       '/reception/leads',
-      '/reception/customers',
+      '/reception/operations/calls',
+      '/reception/operations/attendance',
+      '/reception/operations/disruptions',
+      '/reception/operations/cms',
     ])
     expect(hrefsOf(nav)).not.toContain('/reception/campaigns')
 
@@ -385,48 +393,55 @@ describe("staffNavigation — the routes a person's permissions admit", () => {
       '/admin',
       '/admin/appointments',
       '/admin/customers',
+      '/admin/cycles',
       '/admin/debts',
       '/admin/installments',
-      '/admin/financial-reports',
-      '/admin/cycles',
       '/admin/operations/receivables',
       '/admin/operations/payables',
       '/admin/operations/expenses',
+      '/admin/financial-reports',
       '/admin/operations/costs',
-      '/admin/operations/disruptions',
+      '/admin/leads',
       '/admin/operations/calls',
       '/admin/reports',
-      '/admin/leads',
+      '/admin/operations/disruptions',
     ])
   })
 
   it("offers a manager the admin navigation whole, which is the column's locked shape", async () => {
     const nav = staffNavigation('admin', contextFor(Role.Manager))
+    expect(nav).toHaveLength(10)
+    expect(nav.filter(item => item.children)).toHaveLength(5)
+    expect(nav.find(item => item.icon === 'invoice')?.children?.map(item => item.href)).toEqual([
+      '/admin/debts', '/admin/installments', '/admin/operations/receivables',
+      '/admin/operations/payables', '/admin/operations/expenses',
+      '/admin/financial-reports', '/admin/operations/costs',
+    ])
     expect(hrefsOf(nav)).toEqual([
       '/admin',
       '/admin/appointments',
       '/admin/customers',
+      '/admin/cycles',
       '/admin/debts',
       '/admin/installments',
-      '/admin/financial-reports',
-      '/admin/cycles',
-      '/admin/campaigns',
-      '/admin/services',
       '/admin/operations/receivables',
       '/admin/operations/payables',
       '/admin/operations/expenses',
+      '/admin/financial-reports',
       '/admin/operations/costs',
-      '/admin/operations/resources',
+      '/admin/leads',
+      '/admin/operations/calls',
+      '/admin/campaigns',
       '/admin/operations/inventory',
       '/admin/operations/suppliers',
-      '/admin/operations/attendance',
-      '/admin/operations/disruptions',
-      '/admin/operations/calls',
-      '/admin/operations/cms',
+      '/admin/operations/resources',
       '/admin/staff',
+      '/admin/operations/attendance',
       '/admin/reports',
+      '/admin/services',
+      '/admin/operations/disruptions',
+      '/admin/operations/cms',
       '/admin/settings',
-      '/admin/leads',
     ])
     // The navigation is pure: it builds a fresh array per call, so filtering for
     // one reader cannot leak into another.

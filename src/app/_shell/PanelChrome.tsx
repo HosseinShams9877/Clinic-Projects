@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import Link from 'next/link'
+import { SidebarNav } from './SidebarNav'
 import { usePathname } from 'next/navigation'
 
 import { Icon } from '@/core/components/icons'
@@ -29,84 +29,6 @@ export interface PanelChromeProps {
   readonly unreadCount: number
   readonly notificationsHref: string
   readonly children: React.ReactNode
-}
-
-// 👈 کامپوننت جدید برای رندر هر آیتم سایدبار
-function SidebarItem({ item, pathname, home }: { item: NavItem; pathname: string; home: string }) {
-  const [isOpen, setIsOpen] = useState(false)
-  
-  const isItemActive = isActive(pathname, item, home)
-  const isChildActive = item.children?.some((child) => child.href && isActive(pathname, child, home))
-  const shouldBeOpen = isOpen || !!isChildActive
-
-  // اگر آیتم زیرمنو داشت
-  if (item.children && item.children.length > 0) {
-    return (
-      <div className="flex flex-col">
-        <button
-          type="button"
-          onClick={() => setIsOpen(!isOpen)}
-          className={cx(
-            'flex w-full items-center gap-3 rounded-sm px-3 py-[10px] text-sm font-semibold no-underline',
-            '[color:color-mix(in_srgb,var(--ink),transparent_25%)]',
-            '[transition:background-color_var(--transition-control),color_var(--transition-control)]',
-            'hover:bg-brand-50 hover:text-brand-700',
-            (isItemActive || isChildActive) && 'bg-brand text-ink-inverse!',
-          )}
-        >
-          <Icon name={item.icon} size="nav" />
-          <span className="flex-1 text-start">{item.label}</span>
-          <Icon
-            name="chevronDown"
-            size="compact"
-            className={cx('transition-transform', shouldBeOpen && 'rotate-180')}
-          />
-        </button>
-        
-        {shouldBeOpen && (
-          <div className="flex flex-col gap-1 py-1 ps-4">
-            {item.children.map((child) => (
-              <Link
-                key={child.href ?? child.label}
-                href={child.href ?? '#'}
-                className={cx(
-                  'flex items-center gap-3 rounded-sm px-3 py-[8px] text-sm font-semibold no-underline',
-                  '[color:color-mix(in_srgb,var(--ink),transparent_25%)]',
-                  '[transition:background-color_var(--transition-control),color_var(--transition-control)]',
-                  isActive(pathname, child, home) ? 'bg-brand text-ink-inverse! hover:bg-brand-600' : 'hover:bg-brand-100 hover:text-brand-800',
-                )}
-              >
-                <Icon name={child.icon} size="compact" />
-                <span className="flex-1">{child.label}</span>
-              </Link>
-            ))}
-          </div>
-        )}
-      </div>
-    )
-  }
-
-  // اگر آیتم معمولی بود
-  return (
-    <Link
-      href={item.href ?? '#'}
-      className={cx(
-        'flex items-center gap-3 rounded-sm px-3 py-[10px] text-sm font-semibold no-underline',
-        '[color:color-mix(in_srgb,var(--ink),transparent_25%)]',
-        '[transition:background-color_var(--transition-control),color_var(--transition-control)]',
-        isItemActive ? 'bg-brand text-ink-inverse! hover:bg-brand-600' : 'hover:bg-brand-100 hover:text-brand-800',
-      )}
-      aria-current={isItemActive ? 'page' : undefined}
-    >
-      <Icon name={item.icon} size="nav" />
-      <span className="flex-1">{item.label}</span>
-      {item.badge === undefined ? null : (
-        <span className="grid min-w-5 place-items-center rounded-pill bg-danger px-[6px] py-[1px] text-xs font-bold text-ink-inverse tabular-nums">
-          {item.badge}
-        </span>
-      )}
-    </Link>
-  )
 }
 
 export function PanelChrome({ panel, panelName, clinicName, nav, roleLabel, dateLabel, notifications, unreadCount, notificationsHref, children }: PanelChromeProps) {
@@ -150,14 +72,7 @@ export function PanelChrome({ panel, panelName, clinicName, nav, roleLabel, date
           </span>
         </div>
         
-        <nav
-          className="flex flex-1 flex-col gap-1 px-3 pt-2 pb-5"
-          aria-label={SHELL_ARIA.navigation}
-        >
-          {nav.map((item) => (
-            <SidebarItem key={item.href ?? item.label} item={item} pathname={pathname} home={home} />
-          ))}
-        </nav>
+        <SidebarNav nav={nav} pathname={pathname} home={home} />
 
         <form action={signOut} className="mt-auto px-3 pb-5">
           <button
@@ -290,10 +205,4 @@ export function PanelChrome({ panel, panelName, clinicName, nav, roleLabel, date
       </div>
     </div>
   )
-}
-
-function isActive(pathname: string, item: NavItem, home: string): boolean {
-  if (item.href === undefined) return false
-  if (item.href === home) return pathname === home
-  return pathname === item.href || pathname.startsWith(`${item.href}/`)
 }
