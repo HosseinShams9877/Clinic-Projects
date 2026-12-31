@@ -1,3 +1,4 @@
+import { bookingCustomer } from '@/app/_appointments/booking-customer'
 // src/app/reception/appointments/page.tsx
 
 /**
@@ -61,6 +62,7 @@ export default async function ReceptionAppointmentsPage({
 }) {
   const session = await requireFeature('appointments')
   const params = await searchParams
+  const selectedCustomer = await bookingCustomer(session, params.customer)
   const view = viewFromParam(params.view)
   const localDate = dateFromParam(params.day)
   const rest = carriedSearch(params)
@@ -160,7 +162,7 @@ export default async function ReceptionAppointmentsPage({
           <BookingDialog
             variant="book"
             panel="reception"
-            triggerLabel={APPOINTMENTS_PAGE.registerAppointment}
+            key={selectedCustomer?.id??"manual"} initialCustomer={selectedCustomer} triggerLabel={APPOINTMENTS_PAGE.registerAppointment}
             triggerVariant="primary"
             triggerSize="default"
             triggerIcon="add"

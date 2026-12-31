@@ -9,6 +9,7 @@ import { Icon } from '@/core/components/icons'
 
 import { formatNumber, toPersianDigits } from '@/core/localization'
 import {
+  INJECTION_UNIT_LABELS,
   INJECTION_AREA_LABELS,
   INJECTION_MATERIAL_LABELS,
   type InjectionRow,
@@ -20,20 +21,20 @@ import {
   MATERIAL_FALLBACK,
   CLICK_RADIUS,
 } from './injection-map-catalog'
-import { INJECTION_MAP } from './catalog'
+import { INJECTION_TAB, INJECTION_MAP } from './catalog'
 
-export function InjectionMap({ 
+export function InjectionMap({
   rows,
   onAreaClick,
-}: { 
+}: {
   readonly rows: readonly InjectionRow[]
   readonly onAreaClick: (area: InjectionArea) => void
 }) {
   // اگر خالی بود، همچنان نقاط کلیک‌پذیر را نشان بده تا بشود تزریق اضافه کرد
   if (rows.length === 0) {
     return (
-      <section className="grid grid-cols-1 gap-4 panel:grid-cols-[1fr_320px]">
-        <div className="relative rounded-lg border border-line bg-surface p-4">
+      <section className="v26-face-layout">
+        <div className="v26-face-frame">
           <FaceSvg rows={[]} sessionByRowId={new Map()} onAreaClick={onAreaClick} />
         </div>
         <div className="flex flex-col gap-4">
@@ -46,27 +47,48 @@ export function InjectionMap({
   }
 
   const ascending = [...rows].sort((a, b) => a.sessionAt.getTime() - b.sessionAt.getTime())
-  const sessionByRowId = new Map<string, number>(
-    ascending.map((row, index) => [row.id, index + 1]),
-  )
+  const sessionByRowId = new Map<string, number>(ascending.map((row, index) => [row.id, index + 1]))
 
   const byMaterial = materialTotals(rows)
   const byArea = areaTotals(rows)
 
   return (
-    <section className="grid grid-cols-1 gap-4 panel:grid-cols-[1fr_320px]">
-      <div className="relative rounded-lg border border-line bg-surface p-4">
-        <FaceSvg 
-          rows={rows} 
-          sessionByRowId={sessionByRowId} 
-          onAreaClick={onAreaClick} 
-        />
+    <section className="v26-face-layout">
+      <div className="v26-face-frame">
+        <FaceSvg rows={rows} sessionByRowId={sessionByRowId} onAreaClick={onAreaClick} />
       </div>
 
       <div className="flex flex-col gap-4">
-        <SummaryCards byMaterial={byMaterial} />
-        <LegendCard />
-        <TopAreasCard byArea={byArea} />
+        <h3 className="font-bold">{INJECTION_TAB.points}</h3>
+        <ol className="max-h-[420px] overflow-auto">
+          {ascending.map((r) => (
+            <li key={r.id} className="flex items-start gap-3 border-b border-line py-3">
+              <span className="grid size-7 shrink-0 place-items-center rounded-full bg-brand-50 text-brand">
+                {formatNumber(sessionByRowId.get(r.id)!)}
+              </span>
+              <div className="grow">
+                <b>
+                  {INJECTION_AREA_LABELS[r.area as keyof typeof INJECTION_AREA_LABELS] ?? r.area}
+                </b>
+                <p className="text-sm text-ink-3">
+                  {INJECTION_MATERIAL_LABELS[
+                    r.material as keyof typeof INJECTION_MATERIAL_LABELS
+                  ] ?? r.material}{' '}
+                  · {toPersianDigits(r.amount ?? '—')}{' '}
+                  {INJECTION_UNIT_LABELS[r.amountUnit as keyof typeof INJECTION_UNIT_LABELS] ??
+                    r.amountUnit}
+                </p>
+              </div>
+              <small>{toPersianDigits(r.localDate)}</small>
+            </li>
+          ))}
+        </ol>
+        <details className="v26-extra">
+          <summary>{INJECTION_MAP.legend}</summary>
+          <SummaryCards byMaterial={byMaterial} />
+          <LegendCard />
+          <TopAreasCard byArea={byArea} />
+        </details>
       </div>
     </section>
   )
@@ -118,9 +140,7 @@ function FaceSvg({
 
       {/* لایه نمایش تزریقات ثبت‌شده */}
       {rows.map((row) => {
-        const point = isMember(InjectionArea, row.area)
-          ? INJECTION_AREA_POINTS[row.area]
-          : null
+        const point = isMember(InjectionArea, row.area) ? INJECTION_AREA_POINTS[row.area] : null
         if (point === null) return null
 
         const count = offsetByArea.get(row.area) ?? 0
@@ -130,19 +150,26 @@ function FaceSvg({
         const x = point.x + ring * Math.cos(angle)
         const y = point.y + ring * Math.sin(angle)
 
-        const fill = isMember(InjectionMaterial, row.material)
-          ? INJECTION_MATERIAL_COLORS[row.material]
-          : MATERIAL_FALLBACK
-
         return (
-          <g key={row.id}>
-            <circle cx={x} cy={y} r={13} fill="#ffffff" stroke={fill} strokeWidth={3} />
+          <g key={row.id} pointerEvents="none">
+            <circle
+              cx={x}
+              cy={y}
+              r={22}
+              fill="var(--brand-700)"
+              stroke={
+                isMember(InjectionMaterial, row.material)
+                  ? INJECTION_MATERIAL_COLORS[row.material]
+                  : MATERIAL_FALLBACK
+              }
+              strokeWidth={3}
+            />
             <text
               x={x}
-              y={y + 4.6}
+              y={y + 7}
               textAnchor="middle"
-              fontSize="13"
-              fill={fill}
+              fontSize="21"
+              fill="#fff"
               style={{ fontFamily: 'inherit', fontWeight: 700 }}
             >
               {sessionByRowId.get(row.id) ?? '?'}
@@ -243,8 +270,7 @@ function TopAreasCard({
                   : entry.area}
               </span>
               <span className="text-ink tabular-nums">
-                {formatNumber(entry.cc)}{' '}
-                <span className="text-ink-3">{INJECTION_MAP.ccUnit}</span>
+                {formatNumber(entry.cc)} <span className="text-ink-3">{INJECTION_MAP.ccUnit}</span>
               </span>
             </div>
             <span className="block h-1.5 overflow-hidden rounded-pill bg-surface-sunken">

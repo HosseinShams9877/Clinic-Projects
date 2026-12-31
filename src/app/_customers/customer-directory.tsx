@@ -24,6 +24,7 @@ export type DirectoryRow = {
   service: string
   source: string
   status: string
+  appointments: number
   visits: number
   last: Date | null
   balance: bigint
@@ -210,17 +211,18 @@ export function CustomerDirectory({
                 const href = base + '/' + row.id
                 const date = row.last ? formatDate(dateToLocalDate(row.last), 'short') : '—'
                 const values = [
-                  [ui.contact, formatPhone(row.mobile)],
+                  [ui.source, row.source],
                   [ui.birth, toPersianDigits(row.birth || '—')],
+                  [ui.messageConsent, row.consent],
+                  [ui.calendar, formatNumber(row.appointments)],
                   [ui.doctor, row.doctor],
                   [ui.lastService, row.service],
                   [ui.lastVisit, date],
                   [ui.visits, formatNumber(row.visits)],
-                  [ui.source, row.source],
+
                   [ui.status, row.status],
                   [ui.sales, formatMoney(row.paid)],
                   [ui.balance, formatMoney(row.balance)],
-                  [ui.sms, row.consent],
                 ]
                 return (
                   <tr key={row.id}>
@@ -260,21 +262,49 @@ export function CustomerDirectory({
                         <Link className="v26-secondary" href={href}>
                           {ui.file}
                         </Link>
-                        <QuickDetails title={row.name}>
+                        <QuickDetails title={ui.customerDetails}>
+                          <div className="mb-3 flex items-center justify-between rounded-xl bg-brand-50 p-4">
+                            <b>{row.name}</b>
+                            <span dir="ltr">{formatPhone(row.mobile)}</span>
+                          </div>
                           <dl className="grid grid-cols-2 gap-3">
-                            {values.map(([label, value]) => (
+                            {values.slice(0, 4).map(([label, value]) => (
                               <div className="rounded-lg bg-surface-2 p-3" key={label}>
                                 <dt className="text-xs text-ink-3">{label}</dt>
                                 <dd className="mt-1 font-semibold">{value}</dd>
                               </div>
                             ))}
                           </dl>
-                          <Link href={href} className="v26-primary mt-3">
-                            {ui.file}
-                          </Link>
+                          <details className="v26-extra">
+                            <summary>{ui.profileInfo}</summary>
+                            <dl className="grid grid-cols-2 gap-3">
+                              {values.slice(4).map(([label, value]) => (
+                                <div className="rounded-lg bg-surface-2 p-3" key={label}>
+                                  <dt className="text-xs text-ink-3">{label}</dt>
+                                  <dd className="font-bold">{value}</dd>
+                                </div>
+                              ))}
+                            </dl>
+                          </details>
+                          <div className="flex flex-wrap gap-2 mt-3">
+                            <Link href={href} className="v26-secondary">
+                              {ui.openRecord}
+                            </Link>
+                            {appointment && (
+                              <Link
+                                href={appointment + '?customer=' + encodeURIComponent(row.id)}
+                                className="v26-primary"
+                              >
+                                {ui.book}
+                              </Link>
+                            )}
+                          </div>
                         </QuickDetails>
-                        {appointment && (
-                          <Link className="v26-link" href={appointment}>
+                        {appointment && base.startsWith('/reception') && (
+                          <Link
+                            className="v26-link"
+                            href={appointment + '?customer=' + encodeURIComponent(row.id)}
+                          >
                             {ui.book}
                           </Link>
                         )}

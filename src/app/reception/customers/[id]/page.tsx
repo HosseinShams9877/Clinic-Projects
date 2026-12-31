@@ -212,7 +212,7 @@ export default async function ReceptionCustomerDetailPage({
           </div>
         </div>
         <Link
-          href="/reception/appointments"
+          href={"/reception/appointments?customer="+encodeURIComponent(id)}
           className="inline-flex w-full items-center justify-center gap-2 rounded-sm border border-brand-btn bg-brand-btn p-[10px_18px] text-sm font-semibold text-ink-inverse no-underline shadow-brand hover:bg-brand-600 panel:w-auto"
         >
           <Icon name="calendar" size="compact" />
@@ -257,8 +257,8 @@ export default async function ReceptionCustomerDetailPage({
       </div>
 
       {/* محتوای تب‌ها */}
-      {tab === 'history' && <VisitHistory rows={dbAppts} />}
-{tab === 'injections' && (
+      {tab === 'history' && <VisitHistory rows={dbAppts} active={activeCycles.length} />}
+      {tab === 'injections' && (
         <div className="w-full min-w-0">
           <InjectionTab
             rows={injections}
@@ -279,8 +279,9 @@ export default async function ReceptionCustomerDetailPage({
 
       {tab === 'payments' && (
         <div className="w-full min-w-0">
-          <CustomerDocuments ctx={session.permissions} staff={session} customerId={id} returnTo="/reception/operations/receivables" />
           <PaymentsTab
+            documents={<CustomerDocuments ctx={session.permissions} staff={session} customerId={id} returnTo="/reception/operations/receivables" />}
+            invoices={dbAppts.filter(r=>r.status==="COMPLETED").map(r=>({id:r.id,date:r.localDate,price:r.priceAtBooking,service:r.service?.name??"—"}))}
             customerId={profile.id}
             customerName={name}
             panel="reception"

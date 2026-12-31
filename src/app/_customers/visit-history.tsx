@@ -1,6 +1,5 @@
-import { ui as panelCopy } from '@/app/_panel-view/catalog'
 import { APPOINTMENT_STATUS_LABELS } from '@/modules/appointments'
-import { toPersianDigits } from '@/core/localization'
+import { VisitList } from './visit-list'
 type Visit = {
   id: string
   localDate: string
@@ -8,46 +7,38 @@ type Visit = {
   service: { name: string } | null
   doctor: { firstName: string; lastName: string | null }
   status: string
+  cycleId: string | null
+  durationMinutes: number
+  priceAtBooking: bigint
 }
-export function VisitHistory({ rows }: { rows: readonly Visit[] }) {
+export function VisitHistory({ rows, active }: { rows: readonly Visit[]; active: number }) {
+  const counts = new Map<string, number>()
+  const visits = rows.map((r) => ({
+    id: r.id,
+    date: r.localDate,
+    time: r.localTime,
+    service: r.service?.name ?? '—',
+    doctor: [r.doctor.firstName, r.doctor.lastName].filter(Boolean).join(' '),
+    status:
+      APPOINTMENT_STATUS_LABELS[r.status as keyof typeof APPOINTMENT_STATUS_LABELS] ?? r.status,
+    duration: r.durationMinutes,
+    price: r.priceAtBooking,
+    session: 0,
+  }))
+  const sorted = rows
+    .map((r, i) => ({ r, i }))
+    .sort((a, b) => (a.r.localDate + a.r.localTime).localeCompare(b.r.localDate + b.r.localTime))
+  for (const { r, i } of sorted) {
+    if (!r.cycleId) continue
+    const next = (counts.get(r.cycleId) ?? 0) + 1
+    visits[i]!.session = next
+    if (r.status === 'COMPLETED') counts.set(r.cycleId, next)
+  }
   return (
-    <section className="v26-box overflow-auto">
-      <table className="v26-table">
-        <thead>
-          <tr>
-            {[
-              panelCopy.dates,
-              panelCopy.time,
-              panelCopy.service,
-              panelCopy.doctor,
-              panelCopy.status,
-            ].map((t) => (
-              <th key={t}>{t}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.id}>
-              <td>{toPersianDigits(r.localDate)}</td>
-              <td>{toPersianDigits(r.localTime)}</td>
-              <td>{r.service?.name ?? '—'}</td>
-              <td>
-                {r.doctor.firstName} {r.doctor.lastName}
-              </td>
-              <td>
-                {APPOINTMENT_STATUS_LABELS[r.status as keyof typeof APPOINTMENT_STATUS_LABELS] ??
-                  r.status}
-              </td>
-            </tr>
-          ))}
-          {!rows.length && (
-            <tr>
-              <td colSpan={5}>{panelCopy.emptyLog}</td>
-            </tr>
-          )}
-        </tbody>
-      </table>
-    </section>
+    <VisitList
+      visits={visits}
+      active={active}
+      done={rows.filter((r) => r.status === 'COMPLETED').length}
+    />
   )
 }

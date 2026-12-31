@@ -1,3 +1,4 @@
+import { can } from '@/modules/roles-permissions'
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { prisma, runInTenantReadScope } from '@/core/db'
@@ -39,6 +40,18 @@ export async function DirectoryPage({
         where: { tenantId, id: { in: ids } },
         select: {
           id: true,
+          consentSms: true,
+          _count: {
+            select: {
+              appointments: {
+                where: {
+                  tenantId,
+                  isSlotBlock: false,
+                  ...(ctx.clinicId ? { clinicId: ctx.clinicId } : {}),
+                },
+              },
+            },
+          },
           appointments: {
             where: {
               tenantId,
@@ -101,7 +114,8 @@ export async function DirectoryPage({
                 : fresh.has(row.id)
                   ? ui.fresh
                   : ui.customer,
-          consent: row.consentWhatsApp
+          appointments: extra?._count.appointments ?? 0,
+          consent: extra?.consentSms
             ? ADMIN_CUSTOMERS.messageable.yes
             : ADMIN_CUSTOMERS.messageable.no,
         }
@@ -126,11 +140,7 @@ export async function DirectoryPage({
       groups={groups}
       query={typeof query === 'string' ? query : ''}
       group={typeof params.group === 'string' ? params.group : ''}
-      appointment={
-        panel === 'reception' && mayOpen(ctx, 'appointments')
-          ? '/reception/appointments'
-          : undefined
-      }
+      appointment={can(ctx, 'manage_appointments') ? '/' + panel + '/appointments' : undefined}
       base={panel === 'admin' ? '/admin/customer' : '/reception/customers'}
       actions={
         <>

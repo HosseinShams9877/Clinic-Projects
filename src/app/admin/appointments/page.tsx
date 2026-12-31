@@ -1,3 +1,4 @@
+import { bookingCustomer } from '@/app/_appointments/booking-customer'
 import { ui as panelCopy } from '@/app/_panel-view/catalog'
 import type { Metadata } from 'next'
 
@@ -26,6 +27,7 @@ export default async function AdminAppointmentsPage({
   const session = await requireFeature('appointments')
   const BASE_PATH = session.basePath
   const params = await searchParams
+  const selectedCustomer = await bookingCustomer(session, params.customer)
   const localDate = dateFromParam(params.day)
 
   const data = await runInTenantReadScope(session.permissions, prisma(), (tx) =>
@@ -90,7 +92,7 @@ export default async function AdminAppointmentsPage({
           <BookingDialog
             variant="book"
             panel={session.panel}
-            triggerLabel={APPOINTMENTS_PAGE.registerAppointment}
+            key={selectedCustomer?.id??"manual"} initialCustomer={selectedCustomer} triggerLabel={APPOINTMENTS_PAGE.registerAppointment}
             triggerVariant="primary"
             triggerSize="default"
             triggerIcon="add"

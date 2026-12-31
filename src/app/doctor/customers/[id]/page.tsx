@@ -227,8 +227,8 @@ export default async function DoctorCustomerDetailPage({
         injectionsLabel={ADMIN_CUSTOMER_PROFILE.tabs.injections}
       />
 
-      {tab === 'history' && <VisitHistory rows={dbAppts} />}
-{tab === 'injections' && (
+      {tab === 'history' && <VisitHistory rows={dbAppts} active={activeCycles.length} />}
+      {tab === 'injections' && (
         <div className="w-full min-w-0">
           <InjectionTab
             rows={injections}
@@ -249,8 +249,9 @@ export default async function DoctorCustomerDetailPage({
 
       {tab === 'payments' && (
         <div className="w-full min-w-0">
-          <CustomerDocuments ctx={session.permissions} staff={session} customerId={id} returnTo="/doctor/operations/receivables" />
           <PaymentsTab
+            documents={<CustomerDocuments ctx={session.permissions} staff={session} customerId={id} returnTo="/doctor/operations/receivables" />}
+            invoices={dbAppts.filter(r=>r.status==="COMPLETED").map(r=>({id:r.id,date:r.localDate,price:r.priceAtBooking,service:r.service?.name??"—"}))}
             customerId={profile.id}
             customerName={name}
             totalAmount={profile.chargedTotal}

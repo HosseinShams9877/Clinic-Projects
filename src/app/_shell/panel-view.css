@@ -412,3 +412,29 @@
   background: var(--brand);
   border-radius: 8px;
 }
+
+.v26-face-layout {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(0, 38%) minmax(0, 1fr);
+  gap: 24px;
+}
+.v26-face-frame {
+  width: min(100%, 286px);
+  justify-self: center;
+  overflow: hidden;
+  background: var(--surface-2);
+  border: var(--panel-border);
+  border-radius: 16px;
+}
+.panel-content .v26-face-frame svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-width: 286px;
+}
+@media (max-width: 820px) {
+  .v26-face-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -3,6 +3,7 @@
  */
 
 export const INJECTION_TAB = {
+  allSessions:'همه جلسات', allMaterials:'همه مواد', points:'جزئیات نقاط ثبت‌شده', more:'آمار کل تزریقات',
   /** The tab's own label, as the two profile pages render it. */
   label: 'نقشه تزریق',
   /** The tab's heading, inside the tab's own card. */

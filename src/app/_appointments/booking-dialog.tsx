@@ -97,6 +97,7 @@ export interface BookingDialogProps {
   readonly triggerLabel: string
   readonly variant: 'book' | 'quickBook'
   readonly panel: 'reception' | 'doctor' | 'admin'
+  readonly initialCustomer?: CustomerOption | null
   readonly defaultServiceId?: string
   readonly defaultTime?: string
   readonly allowedServiceIds?: readonly string[]
@@ -130,7 +131,7 @@ export function BookingDialog(props: BookingDialogProps) {
   return allowed?<BookingControl {...props}/>:null
 }
 function BookingControl(props:BookingDialogProps){
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(Boolean(props.initialCustomer))
   const [step, setStep] = useState<Step>(1)
   const [values, setValues] = useState<BookingValues>(emptyValues(props))
   const [result, setResult] = useState<ActionResult | null>(null)
@@ -180,7 +181,7 @@ function BookingControl(props:BookingDialogProps){
         onClick={() => {
           setStep(firstStep)
           setResult(null)
-          setValues(emptyValues(props))
+          setValues(emptyValues({...props,initialCustomer:null}))
           setConfirmShorten(false)
           setRemoteSlots(null)
           setOpen(true)
@@ -474,7 +475,7 @@ function BookingControl(props:BookingDialogProps){
             {step === 3 ? (
               <>
                 <CustomerSearch
-                  customers={props.customers}
+                  customers={props.initialCustomer && !props.customers.some(c=>c.id===props.initialCustomer?.id)?[props.initialCustomer,...props.customers]:props.customers}
                   selectedId={values.customerId}
                   mobile={values.mobile}
                   firstName={values.firstName}
@@ -646,10 +647,10 @@ function emptyValues(props: BookingDialogProps): BookingValues {
     doctorId: props.doctorId ?? '',
     localDate: props.lockedSlot?.localDate ?? props.localDate,
     localTime: props.lockedSlot?.localTime ?? props.defaultTime ?? '',
-    customerId: '',
-    mobile: '',
-    firstName: '',
-    lastName: '',
+    customerId: props.initialCustomer?.id ?? '',
+    mobile: props.initialCustomer?.mobile ?? '',
+    firstName: props.initialCustomer?.firstName ?? '',
+    lastName: props.initialCustomer?.lastName ?? '',
   }
 }
 
