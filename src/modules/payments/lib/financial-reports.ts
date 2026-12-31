@@ -12,11 +12,14 @@ export async function financialSummary(args: {
   readonly to: Date
   /** وقتی پاس داده شود، فقط پرداخت‌های نوبت‌های این پزشک جمع می‌شوند. */
   readonly doctorId?: string
+  readonly clinicId?: string
 }): Promise<FinancialSummaryReport> {
   const where = {
     tenantId: args.tenantId,
     paidAt: { gte: args.from, lt: args.to },
-    ...(args.doctorId !== undefined ? { appointment: { doctorId: args.doctorId } } : {}),
+    ...(args.doctorId || args.clinicId
+      ? { appointment: { doctorId: args.doctorId, clinicId: args.clinicId } }
+      : {}),
   }
   const [payments, refunds, byMethod] = await Promise.all([
     args.tx.payment.aggregate({

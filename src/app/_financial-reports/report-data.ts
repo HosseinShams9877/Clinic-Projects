@@ -10,7 +10,13 @@
 
 import type { TransactionClient } from '@/core/db/scope'
 import type { TenantContext } from '@/core/tenant'
-import { asLocalTime, fromJalaliParts, fromUtcInstant, jalaliParts, toUtcInstant } from '@/core/localization'
+import {
+  addLocalMonths,
+  asLocalDate,
+  asLocalTime,
+  fromUtcInstant,
+  toUtcInstant,
+} from '@/core/localization'
 import { clinicDebts, doctorDebts, readDebtSettings } from '@/modules/debts'
 import type { DebtBuckets, DebtRow } from '@/modules/debts'
 import { appointmentPaymentLines, financialSummary } from '@/modules/payments'
@@ -19,6 +25,7 @@ import { loadDoctorNamesByUserId } from '@/app/_customers/page-data'
 
 /** خروجیِ یکپارچه‌ی صفحه‌ی گزارشِ مالی. */
 export interface FinancialReportData {
+  readonly month: string
   readonly rows: readonly DebtRow[]
   readonly uniqueDoctors: ReadonlyArray<{ readonly id: string; readonly name: string }>
   readonly weekDueCount: number
@@ -46,6 +53,7 @@ export async function loadFinancialReportData(args: {
   readonly q: string
   readonly doctorId: string
   readonly bucket: string
+  readonly month?: string
 }): Promise<FinancialReportData> {
   const { tx, ctx, now, scope } = args
 
@@ -63,20 +71,27 @@ export async function loadFinancialReportData(args: {
   // بازه‌ی ماهِ جاریِ تقویمِ جلالی — همان محاسبه‌ی `paymentsThisMonth`، با مرزِ
   // بازِ `[monthStart, now)`.
   const today = fromUtcInstant(now, settings.utcOffsetMinutes).localDate
-  const parts = jalaliParts(today)
-  const monthStart = toUtcInstant(
-    fromJalaliParts({ year: parts.year, month: parts.month, day: 1 }),
-    asLocalTime('00:00'),
-    settings.utcOffsetMinutes,
-  )
+  const month = args.month ?? today.slice(0, 7)
+  const first = asLocalDate(month + '-01')
+  const monthStart = toUtcInstant(first, asLocalTime('00:00'), settings.utcOffsetMinutes)
 
   const [summary, paymentLines, allFollowUps] = await Promise.all([
     financialSummary({
       tx,
       tenantId: ctx.tenantId,
       from: monthStart,
-      to: now,
-      ...(scope === 'doctor' ? { doctorId: ctx.userId } : {}),
+      to: new Date(
+        Math.min(
+          now.getTime(),
+          toUtcInstant(
+            addLocalMonths(first, 1),
+            asLocalTime('00:00'),
+            settings.utcOffsetMinutes,
+          ).getTime(),
+        ),
+      ),
+      doctorId: scope === 'doctor' ? ctx.userId : args.doctorId || undefined,
+      clinicId: ctx.clinicId ?? undefined,
     }),
     appointmentPaymentLines({
       tx,
@@ -104,7 +119,8 @@ export async function loadFinancialReportData(args: {
     if (args.doctorId && row.doctorId !== args.doctorId) return false
     if (args.bucket) {
       if (args.bucket === 'past' && row.daysOverdue <= 0) return false
-      if (args.bucket === 'awaiting' && row.daysOverdue > 0) return false
+      if (args.bucket === 'awaiting' && row.lastFollowUp) return false
+      if (args.bucket === 'due' && row.daysOverdue > 0) return false
     }
     return true
   })
@@ -117,6 +133,7 @@ export async function loadFinancialReportData(args: {
   const awaitingResultCount = allRows.filter((r) => !r.lastFollowUp).length
 
   return {
+    month,
     rows,
     uniqueDoctors: Object.entries(doctorNames).map(([id, name]) => ({ id, name })),
     weekDueCount,

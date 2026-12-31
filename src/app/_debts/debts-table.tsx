@@ -1,5 +1,7 @@
 'use client'
 
+import { Button } from '@/core/components/button'
+import { board } from '@/app/_operation-views/catalog'
 import { useState } from 'react'
 import { formatMoney, formatPhone, toPersianDigits } from '@/core/localization'
 import { cx } from '@/core/lib'
@@ -28,6 +30,8 @@ export function DebtsTable({
   followUpsMap,
   panel,
   today,
+  onSelect,
+  selectedId,
 }: {
   rows: readonly DebtRow[]
   showActions: boolean
@@ -36,6 +40,8 @@ export function DebtsTable({
   paymentOptions?: any
   followUpsMap?: any
   panel: 'admin' | 'reception' | 'doctor'
+  onSelect?: (row:DebtRow)=>void
+  selectedId?:string
   today?: string 
 }) {
   const [selectedPaymentRow, setSelectedPaymentRow] = useState<DebtRow | null>(null)
@@ -86,7 +92,7 @@ export function DebtsTable({
             </thead>
             <tbody>
               {rows.map((row) => (
-                <tr key={row.appointmentId} className="border-b border-line last:border-0 hover:bg-surface-2">
+                <tr key={row.appointmentId} className={cx("border-b border-line last:border-0 hover:bg-surface-2", selectedId===row.appointmentId && "bg-brand-50/60")}>
                   <td className="px-3 py-3 text-start align-middle">
                      <div className="flex items-center gap-2">
                         <span className="grid size-8 shrink-0 place-items-center rounded-full bg-info-bg text-xs font-bold text-info">
@@ -147,7 +153,7 @@ export function DebtsTable({
                     )}
                   </td>
                   <td className="px-3 py-3 text-start align-middle">
-                    {/* 👈 شرط showActions برای مخفی کردن دکمه‌ها از چشم پزشک */}
+                    {onSelect && <Button type="button" variant="ghost" size="small" aria-pressed={selectedId===row.appointmentId} onClick={()=>onSelect(row)}>{board.details}</Button>}
                     {showActions ? (
                       <div className="flex flex-row items-center gap-1.5 flex-nowrap">
                         {allowFollow&&<button onClick={()=>setSelectedFollowUpRow(row)}

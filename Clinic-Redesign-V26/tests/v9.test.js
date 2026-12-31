@@ -1,0 +1,24 @@
+const assert=require('node:assert/strict'), vm=require('node:vm'), fs=require('node:fs'), C=require('../assets/js/clinic-engine'), V=require('../assets/js/clinic-domain-v7');
+function setup(role,page,query=''){
+ const nodes=new Map();
+ function node(key){if(!nodes.has(key))nodes.set(key,{innerHTML:'',value:'',classList:{add(){},remove(){}},querySelector:s=>node(key+' '+s),querySelectorAll:()=>[],addEventListener(){},focus(){},style:{},dataset:{}});return nodes.get(key)}
+ const root=node('root'),doc={body:{dataset:{cxRole:role,cxPage:page}},readyState:'loading',querySelector:s=>node(s),querySelectorAll:()=>[],addEventListener(){}};
+ const ctx={window:{Clinic:C,ClinicV7:V,addEventListener(){}},document:doc,console,URLSearchParams,URL,location:{hash:'',search:query,href:'http://localhost:8000/'+role+'/'+page+'.html'+query},setTimeout,clearTimeout,root,Math,Date,confirm:()=>true};
+ vm.runInNewContext(fs.readFileSync(require.resolve('../assets/js/doctor-data.js'),'utf8'),ctx);
+ vm.runInNewContext(fs.readFileSync(require.resolve('../assets/js/clinic-profile-reference.js'),'utf8'),ctx);
+ let code=fs.readFileSync(require.resolve('../assets/js/clinic-expansion.js'),'utf8');
+ code=code.replace("if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();","root=globalThis.root;globalThis.test={v9ProfileAllowed,v9PatientProviders,v9DirectoryRows,v9ProfileSummary,v9History,v9ProfileMoney,v9ProfileInjection,v9Totals,v9InjectionRecords,v9CanCycle,v9PayRows,v9ProfileInit,v9Archive};");
+ vm.runInNewContext(code,ctx);return {ui:ctx.test,root,node};
+}
+
+let s=C.initial();C.write(s);let a=setup('admin','customers').ui,d=setup('doctor','customers').ui,r=setup('reception','customers').ui;
+assert.equal(a.v9DirectoryRows(s).length,s.patients.length);assert(d.v9ProfileAllowed(s,'p4'));assert(r.v9ProfileAllowed(s,'p4'));let outsider=s.patients.find(p=>!d.v9ProfileAllowed(s,p.id)&&!r.v9ProfileAllowed(s,p.id));assert(outsider);assert(!d.v9ProfileAllowed(s,outsider.id));assert(!r.v9ProfileAllowed(s,outsider.id));assert(a.v9ProfileAllowed(s,outsider.id));
+s.profileAccess={reception:{r1:[]}};assert.equal(r.v9DirectoryRows(s).length,0);s.profileAccess.reception.r1=['d1','d2'];assert(r.v9DirectoryRows(s).length>0);
+for(let ui of [a,d,r]){assert(ui.v9ProfileSummary(s,'p4').includes('دوره‌های درمان'));assert(ui.v9History(s,'p4').includes('سوابق تاریخی نمونه مرجع'));assert(!ui.v9History(s,'p1').includes('سوابق تاریخی نمونه مرجع'));assert.equal(ui.v9InjectionRecords(s,'p4').length,13);assert.equal(ui.v9InjectionRecords(s,'p1').length,0);assert(ui.v9ProfileInjection(s,'p4').includes('v9-injection-view'));for(let tab of ['pf1','pf2','pf3','pf4'])assert(ui.v9ProfileMoney(s,'p4').includes('data-tab="'+tab+'"'));let t=ui.v9Totals(s,'p4');assert.equal(t.total,t.paid+t.debt);assert(!ui.v9ProfileSummary(s,'p1').includes('09197778899'));}
+console.log('PASS V9 dossier rendering, scope and archive isolation');
+let apt=s.appointments.find(x=>x.patient==='p4'&&x.price>x.deposit&&!['cancelled','absent','not_done'].includes(x.status));assert(apt);let before=a.v9Totals(s,'p4');apt.deposit+=1000;let after=a.v9Totals(s,'p4');assert.equal(after.paid,before.paid+1000);assert.equal(after.debt,before.debt-1000);console.log('PASS V9 live dossier totals after payment');
+for(let role of ['admin','doctor','reception']){let html=fs.readFileSync(require.resolve('../'+role+'/customer.html'),'utf8');for(let tab of ['cf1','cf5','cf4','cf2','cf3'])assert(html.includes('data-tab="'+tab+'"'));assert(html.includes('clinic-profile-v9.css'));assert(html.includes('clinic-profile-reference.js'));}console.log('PASS V9 shared template in all roles');
+// Actual completed session and accounting ledger integration, with no synthetic totals.
+let p=s.patients.find(p=>p.id==='p4'), service=s.services.find(x=>x.id==='s4'),appt;
+for(let i=15;i<25&&!appt;i++){let seed={patient:p.id,staff:'d2',service:service.id,day:C.addDay(C.DAY,-i),start:900,end:900+service.duration,price:2000000,deposit:500000};if(!C.available(s,seed))appt=C.book(s,seed,'admin','آزمون پرونده')}
+assert(appt);appt.status='arrived';C.finishSession(s,appt.id,'present','done',(s.templates[service.id]||[]).map(t=>({item:t.item,qty:t.qty,waste:0,reason:''})),'شرح اختصاصی آزمون پرونده','مدیر','admin');assert(a.v9History(s,p.id).includes('شرح اختصاصی آزمون پرونده'));assert(!a.v9History(s,'p1').includes('شرح اختصاصی آزمون پرونده'));let row=a.v9PayRows(s,p.id).find(x=>x.a.id===appt.id);assert.equal(row.balance,1500000);V.settle(s,'receivable',row.ledger.id,250000,C.DAY,'انتقال بانکی');row=a.v9PayRows(s,p.id).find(x=>x.a.id===appt.id);assert.equal(row.balance,1250000);assert(a.v9ProfileMoney(s,p.id).includes('انتقال بانکی'));console.log('PASS V9 completed session history, real receivable ledger settlement and receipt');

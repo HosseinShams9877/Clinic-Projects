@@ -2,6 +2,8 @@ import { copy } from '@/app/_operations/catalog'
 import { InvitationDate } from '@/app/_operations/invitation-date'
 import { Field, FormError, SubmitButton, TextInput } from '@/core/components/form'
 import { Icon } from '@/core/components/icons'
+import { board } from '@/app/_operation-views/catalog'
+import { dateValue } from '@/app/_operations/presentation-format'
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { requireCustomerPanel } from '@/app/_shell/session'
@@ -104,6 +106,7 @@ export default async function Page({
     }),
   )
   const now = realClock()
+  const today = fromUtcInstant(now).localDate
   const events = rows
     .filter((r) => r.kind === 'call')
     .map((r) => ({ ...r, data: JSON.parse(r.payload) as Data }))
@@ -115,7 +118,7 @@ export default async function Page({
       if (
         !event ||
         event.status !== copy.active ||
-        event.until! < fromUtcInstant(now).localDate ||
+        event.until! < today ||
         d.target !== customerId ||
         d.appointment ||
         d.result === copy.decline ||
@@ -149,27 +152,51 @@ export default async function Page({
             </h2>
           </header>
           <div className="grid gap-4 p-5">
-            <p className="text-sm text-ink-2">
-              {d.remaining}
-              {copy.remainingLabel}
-              {' • '}
-              {event.day}
-              {copy.until}
-              {event.until}
-              {' • '}
-              {event.start}
-              {copy.until}
-              {event.end}
-            </p>
-            <div className="grid gap-4 panel:grid-cols-2">
-              <InvitationDate initial={event.day!} />
-              <Field label={copy.hourLabel} required>
-                <TextInput type="time" name="time" required min={event.start} max={event.end} />
-              </Field>
+            <div className="grid gap-4 panel:grid-cols-[minmax(0,2fr)_minmax(14rem,1fr)]">
+              <section
+                aria-label={board.chooseSlot}
+                className="min-w-0 rounded-xl border border-line-2 p-4"
+              >
+                <h3 className="mb-3 font-bold">{board.chooseSlot}</h3>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <InvitationDate
+                    initial={event.day! > today ? event.day! : today}
+                    min={event.day! > today ? event.day : today}
+                  />
+                  <Field label={copy.hourLabel} required>
+                    <TextInput type="time" name="time" required min={event.start} max={event.end} />
+                  </Field>
+                </div>
+              </section>
+              <aside className="rounded-xl border border-line bg-surface-2 p-4">
+                <h3 className="mb-3 font-bold">{board.reservationSummary}</h3>
+                <dl className="grid gap-3 text-sm">
+                  <div>
+                    <dt className="text-ink-3">{board.reservationWindow}</dt>
+                    <dd>
+                      {dateValue(event.day!)} {copy.until} {dateValue(event.until!)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-ink-3">{copy.hourLabel}</dt>
+                    <dd>
+                      {event.start} {copy.until} {event.end}
+                    </dd>
+                  </div>
+                  {d.remaining && (
+                    <div>
+                      <dd>
+                        {d.remaining}
+                        {copy.remainingLabel}
+                      </dd>
+                    </div>
+                  )}
+                </dl>
+              </aside>
             </div>
           </div>
           <footer className="flex justify-end border-t border-line bg-surface-2 px-5 py-4">
-            <SubmitButton>{copy.book}</SubmitButton>
+            <SubmitButton>{board.bookingReview}</SubmitButton>
           </footer>
         </form>
       ))}

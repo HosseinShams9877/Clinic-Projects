@@ -1,0 +1,26 @@
+V23 test results (Node.js)
+0 tests/doctor-v2.test.js
+0 tests/v11.test.js
+0 tests/domain.test.js
+0 tests/reception-v3.test.js
+0 tests/v10.test.js
+0 tests/v12.test.js
+0 tests/v13.test.js
+0 tests/v13-ui.test.js
+0 tests/v18.test.js
+0 tests/v17.test.js
+0 tests/v16.test.js
+0 tests/v19.test.js
+0 tests/v20.test.js
+0 tests/v21.test.js
+0 tests/v14-desk.test.js
+0 tests/v23.test.js
+0 tests/v5.test.js
+0 tests/v22.test.js
+0 tests/v7.test.js
+0 tests/v6.test.js
+0 tests/v8.test.js
+0 tests/v15.test.js
+0 tests/render.test.js
+0 tests/v9.test.js
+Graphical browser: unavailable (Chromium executable missing).

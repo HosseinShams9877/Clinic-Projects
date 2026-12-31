@@ -3,6 +3,7 @@ import { asLocalDate, addLocalMonths } from '@/core/localization'
 import { can } from '@/modules/roles-permissions'
 import { copy, ledgerText as t, creation, type Data, type Row } from './catalog'
 import { check, parse } from './rules'
+import { board } from '@/app/_operation-views/catalog'
 import type { Store } from './store'
 
 export function plan(amount: number, d: Data) {
@@ -308,8 +309,7 @@ export async function ledgerView(s: Store, month: string) {
     }
     return r
   }
-  let outstanding = 0,
-    overdue = 0
+  let overdue = 0
   for (const a of appointments) {
     const income =
       Number(a.priceAtBooking - a.payments.reduce((n, p) => n + p.discountAmount, 0n)) / 10
@@ -318,7 +318,6 @@ export async function ledgerView(s: Store, month: string) {
     if (a.status === 'COMPLETED') m.income += income
     else m.estimate += income
     if (area === 'receivables' && income > paid) {
-      outstanding += income - paid
       push('appointmentDebt', a.id, {
         party: a.customer?.firstName + ' ' + (a.customer?.lastName || ''),
         day: a.localDate,
@@ -344,7 +343,6 @@ export async function ledgerView(s: Store, month: string) {
         .filter((r) => r.kind === 'payment' && r.data.supplier === supplier.ref)
         .reduce((v, r) => v + Number(r.data.amount), 0)
       if (total > paid) {
-        outstanding += total - paid
         push('purchaseDebt', supplier.ref, {
           party: supplier.data.name!,
           amount: String(total),
@@ -363,10 +361,10 @@ export async function ledgerView(s: Store, month: string) {
         if (k === 'part') {
           if (s.find(d.root!, d.source!)?.data.status === t.cancelled) continue
           const balance = d.status === t.cancelled || d.status === t.rescheduled ? 0 : unsettled(d)
-          outstanding += balance
           if (d.due! < s.today) overdue += balance
           push(k, r.ref, {
             ...d,
+            documentAmount: s.find(d.root!, d.source!)?.data.amount ?? '',
             remainingAmount: String(balance),
             status: balance && d.due! < s.today ? t.due : d.status!,
           })
@@ -390,8 +388,27 @@ export async function ledgerView(s: Store, month: string) {
           })
         }
       }
-    stats[t.outstanding] = String(outstanding)
-    stats[t.due] = String(overdue)
+    const activeParts = rows.filter((row) => row.kind === 'part')
+    stats[board.openingBalance] = String(
+      activeParts.reduce((sum, row) => sum + Number(row.data.remainingAmount), 0),
+    )
+    stats[board.upcoming] = String(
+      activeParts.reduce(
+        (sum, row) => sum + (row.data.due! >= s.today ? Number(row.data.remainingAmount) : 0),
+        0,
+      ),
+    )
+    stats[board.late] = String(overdue)
+    stats[board.currentMonthPayments] = String(
+      rows
+        .filter(
+          (row) =>
+            row.kind === 'settlement' &&
+            row.data.status !== t.cancelled &&
+            row.data.day?.startsWith(s.today.slice(0, 7)),
+        )
+        .reduce((sum, row) => sum + Number(row.data.amount), 0),
+    )
   } else {
     const byAppointment = new Map(appointments.map((a) => [a.id, a]))
     for (const r of stock) {
@@ -401,6 +418,8 @@ export async function ledgerView(s: Store, month: string) {
       push('materials', r.ref, {
         day: r.data.day,
         doctor: r.data.doctor!,
+        service: r.data.service ?? '',
+        item: r.data.item ?? '',
         quantity: r.data.quantity!,
         total: r.data.total!,
         appointment: r.data.appointment!,

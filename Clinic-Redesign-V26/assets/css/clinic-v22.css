@@ -1,0 +1,53 @@
+/* V22 – compact inventory definition workspace and service calendar. */
+.v22-definitions{--v22-line:#d9e4e8;--v22-teal:#0c7185;--v22-soft:#e6f2f5}
+.v22-definitions .page-head{align-items:center;gap:16px;margin-bottom:18px}
+.v22-definitions .page-head .cx-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.v22-definitions [name=v22-def-query]{width:min(300px,35vw);min-width:160px}
+.v22-def-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:18px 0 22px}
+.v22-def-panel{background:#fff;border:1px solid var(--v22-line);border-radius:13px;overflow:hidden;min-width:0;padding:0 10px 12px}
+.v22-def-panel>header{min-height:64px;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 3px;border-bottom:1px solid #edf1f2}
+.v22-def-panel h3{font-size:16px;font-weight:750;color:#143642;margin:0;line-height:1.65}
+.v22-def-panel header small{display:block;color:#74848b;margin-top:3px;font-size:12px}
+.v22-def-panel .cx-table{font-size:12px;min-width:0}
+.v22-def-panel .cx-table td,.v22-def-panel .cx-table th{padding:10px 8px;white-space:normal}
+.v22-def-panel .cx-table td small{display:block;color:#6a8088;font-size:10px;margin-top:3px}
+.v22-def-panel .cx-table th{background:#f2f7f9;color:#234451;font-weight:650}
+.v22-def-panel .cx-table tbody tr:hover{background:#f6fafb}
+.v22-def-panel .v22-actions{display:flex;align-items:center;gap:2px}
+.v22-icon-btn,.v22-calendar-controls button{display:inline-flex;align-items:center;justify-content:center;border:0;background:transparent;border-radius:7px;color:#315863;width:30px;height:30px;cursor:pointer}
+.v22-icon-btn:hover,.v22-calendar-controls button:hover{background:#e2f0f3;color:#0d6e80}
+.v22-icon-btn svg,.v22-calendar-controls svg{width:17px;height:17px}
+.v22-definitions > .v22-def-panel .cx-table{font-size:14px}
+.v22-service-modal{width:min(1140px,95vw)!important;max-width:1140px!important}
+.v22-service{--v22-line:#dce7eb;--v22-teal:#08788a}
+.v22-service [hidden]{display:none!important}
+.v22-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;background:#edf4f7;padding:4px;border:1px solid var(--v22-line);border-radius:10px;margin-bottom:15px}
+.v22-tabs button{display:flex;align-items:center;justify-content:center;gap:7px;border:0;background:transparent;padding:10px 6px;border-radius:7px;font:inherit;font-weight:650;color:#37525e;cursor:pointer}
+.v22-tabs button.active{color:#fff;background:var(--v22-teal)}
+.v22-tabs svg,.v22-block header svg{width:19px;height:19px;flex:none}
+.v22-block{border:1px solid var(--v22-line);border-radius:11px;padding:12px;margin:0 0 12px;overflow:hidden}
+.v22-block>header{display:flex;align-items:center;gap:8px;background:#e4eff5;color:#173d4e;font-weight:750;margin:-12px -12px 12px;padding:10px 13px}
+.v22-types,.v22-pattern{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.v22-types label,.v22-pattern label{border:1px solid #d9e6ea;border-radius:8px;padding:8px 11px;cursor:pointer;display:flex;align-items:center;gap:6px}
+.v22-types label:has(input:checked),.v22-pattern label:has(input:checked){background:#e6f4f6;border-color:#9bd0d6;color:#086b7c}
+.v22-types small{font-size:11px;color:#61747b}
+.v22-service input[type=radio]{accent-color:var(--v22-teal)}
+.v22-notice{padding:10px 12px;border-radius:8px;background:#edf6f8;color:#315463;font-size:13px;line-height:1.75}
+.v22-hint{font-size:12px;color:#637a84;margin:8px 0 0;line-height:1.75}
+.v22-calendar-grid{display:grid;grid-template-columns:minmax(250px,.9fr) minmax(0,1.1fr);gap:18px;align-items:start}
+.v22-calendar-controls{display:flex;align-items:center;justify-content:space-between;border:1px solid #dce7eb;border-radius:8px;padding:4px;margin-bottom:6px;color:#173d4e}
+.v22-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
+.v22-days>b{font-size:12px;padding:4px;color:#647c85}
+.v22-days button,.v22-days .blank{display:grid;place-items:center;min-height:35px;border:1px solid #e2e9ec;background:#fff;border-radius:5px;font:inherit;color:#29444e}
+.v22-days button.active{background:#d9f0f2;border-color:#81c9d2;color:#075b6e;font-weight:750}
+.v22-days button:disabled{opacity:1;cursor:default}
+.v22-days button:not(:disabled):hover{border:1px solid #08788a;cursor:pointer}
+.v22-days .blank{background:#f4f7f8;border-color:transparent}
+.v22-month-actions{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:9px}
+.v22-days-table .cx-table{font-size:13px}
+.v22-days-table .cx-table td,.v22-days-table .cx-table th{padding:7px}
+.v22-times{display:flex;gap:4px;justify-content:center;align-items:center;direction:ltr}
+.v22-times input{width:100px;min-width:0;padding:5px;border:1px solid #d8e5e9;border-radius:6px}
+@media(max-width:1250px){.v22-def-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:850px){.v22-def-grid{grid-template-columns:1fr}.v22-calendar-grid{grid-template-columns:1fr}.v22-tabs button{font-size:12px}.v22-definitions .page-head{align-items:flex-start}.v22-definitions [name=v22-def-query]{width:100%}.v22-service-modal{width:96vw!important}.v22-def-panel .table-wrap{overflow-x:auto}.v22-definitions > .v22-def-panel .cx-table{min-width:550px}}
+@media(max-width:480px){.v22-tabs{grid-template-columns:repeat(2,1fr)}.v22-days button{min-height:32px}.v22-definitions .page-head .cx-actions{width:100%}.v22-def-panel h3{font-size:14px}.v22-service .v22-block{padding:10px}.v22-block>header{margin:-10px -10px 10px}.v22-types small{display:none}}
