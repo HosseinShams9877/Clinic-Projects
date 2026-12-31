@@ -1,5 +1,6 @@
 // src/app/account/(panel)/page.tsx
 
+import {ui as panelCopy} from '@/app/_panel-view/catalog'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 
@@ -62,7 +63,7 @@ export default async function AccountDashboardPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-bold text-ink">{ACCOUNT_DASHBOARD.greeting(data.firstName)}</h1>
-          <p className="text-sm text-ink-2">{ACCOUNT_DASHBOARD.lead}</p>
+          <p className="text-sm text-ink-2">{panelCopy.accountSummary}</p>
         </div>
         <Link
           href="/booking"
@@ -75,7 +76,7 @@ export default async function AccountDashboardPage() {
 
       <NextBanner next={next} />
 
-      <div className="grid grid-cols-1 gap-3 panel:grid-cols-3">
+      <div className="v26-cards">
         <KpiTile label={ACCOUNT_DASHBOARD.kpi.upcoming} value={formatNumber(data.upcoming.length)} icon="appointment" tone="bg-info-bg text-info" />
         <KpiTile
           label={ACCOUNT_DASHBOARD.kpi.remaining}

@@ -1,3 +1,4 @@
+import { VisitHistory } from '@/app/_customers/visit-history'
 import { readDebtSettings } from '@/modules/debts'
 import { CustomerDocuments } from '@/app/_payments/customer-documents'
 import type { Metadata } from 'next'
@@ -87,7 +88,7 @@ export default async function CustomerProfilePage({
 
   const data = await loadProfile(session.permissions, id)
   const { profile, cycles, messages, injections, injectionCounts, notes, followUps, internalNotes, installments, utcOffsetMinutes } = data
-  
+
   const name = profile.lastName === null ? profile.firstName : `${profile.firstName} ${profile.lastName}`
   const balance = profile.chargedTotal - profile.paidTotal
   const activeCycles = cycles.filter(
@@ -148,7 +149,7 @@ export default async function CustomerProfilePage({
       const paidForThisAppt = profile.payments
         .filter((p: any) => p.appointmentId === appt.id)
         .reduce((sum: bigint, p: any) => sum + BigInt(p.amount || 0), 0n);
-      
+
       const remaining = appt.priceAtBooking - paidForThisAppt;
       if (remaining > 0n) {
         openDebts.push({
@@ -197,7 +198,13 @@ export default async function CustomerProfilePage({
 
       {/* نوار تب‌ها */}
       <div className="w-full overflow-x-auto pb-1">
-        <CustomerTabs
+        <div className="grid w-full grid-cols-2 gap-2.5 sm:gap-3 panel:grid-cols-4">
+            <KpiTile label={ADMIN_CUSTOMER_PROFILE.kpi.visits} value={toPersianDigits(dbAppts.length)} icon="appointment" tone="bg-info-bg text-info" />
+            <KpiTile label={ADMIN_CUSTOMER_PROFILE.kpi.activeCycles} value={toPersianDigits(activeCycles.length)} icon="treatment" tone="bg-ok-bg text-ok" />
+            <KpiTile label={ADMIN_CUSTOMER_PROFILE.kpi.balance} value={formatMoney(balance)} icon="debt" tone="bg-warn-bg text-warn" />
+            <KpiTile label={ADMIN_CUSTOMER_PROFILE.kpi.totalPaid} value={formatMoney(profile.paidTotal)} icon="payment" tone="bg-brand-50 text-brand" />
+          </div>
+      <CustomerTabs
           basePath={basePath}
           active={tab}
           summaryLabel={ADMIN_CUSTOMER_PROFILE.tabs.summary}
@@ -206,7 +213,8 @@ export default async function CustomerProfilePage({
       </div>
 
       {/* محتوای تب‌ها */}
-      {tab === 'injections' && (
+      {tab === 'history' && <VisitHistory rows={dbAppts} />}
+{tab === 'injections' && (
         <div className="w-full min-w-0">
           <InjectionTab
             rows={injections}
@@ -274,13 +282,6 @@ export default async function CustomerProfilePage({
 
       {tab === 'summary' && (
         <div className="flex w-full min-w-0 flex-col gap-5 sm:gap-6">
-          {/* KPI ها */}
-          <div className="grid w-full grid-cols-2 gap-2.5 sm:gap-3 panel:grid-cols-4">
-            <KpiTile label={ADMIN_CUSTOMER_PROFILE.kpi.visits} value={toPersianDigits(dbAppts.length)} icon="appointment" tone="bg-info-bg text-info" />
-            <KpiTile label={ADMIN_CUSTOMER_PROFILE.kpi.activeCycles} value={toPersianDigits(activeCycles.length)} icon="treatment" tone="bg-ok-bg text-ok" />
-            <KpiTile label={ADMIN_CUSTOMER_PROFILE.kpi.balance} value={formatMoney(balance)} icon="debt" tone="bg-warn-bg text-warn" />
-            <KpiTile label={ADMIN_CUSTOMER_PROFILE.kpi.totalPaid} value={formatMoney(profile.paidTotal)} icon="payment" tone="bg-brand-50 text-brand" />
-          </div>
 
           {/* محتوای اصلی + سایدبار */}
           <div className="grid w-full grid-cols-1 gap-5 sm:gap-6 panel:grid-cols-[1fr_320px] panel:items-start">

@@ -1,3 +1,5 @@
+import { PAYMENT_METHOD_LABELS } from '@/modules/payments'
+import { ui as panelCopy } from '@/app/_panel-view/catalog'
 import { prisma, runInTenantReadScope } from '@/core/db'
 import { realClock } from '@/core/lib/clock'
 import { isValidLocalDate, toLatinDigits } from '@/core/localization'
@@ -5,7 +7,7 @@ import { requireFeature } from '@/app/_shell/feature-session'
 import { ADMIN_FINANCIAL_REPORTS } from '@/app/catalog'
 import { loadFinancialReportData } from '@/app/_financial-reports/report-data'
 import { DebtsReportClient } from '@/app/_components/DebtsReportClient'
-import { FinanceTabs } from './finance-tabs'
+import { restricted } from '@/app/_operations/permissions'
 
 export const metadata = { title: ADMIN_FINANCIAL_REPORTS.title }
 
@@ -36,8 +38,16 @@ export default async function ReportPage({
   )
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <FinanceTabs session={session} active="financial-reports" />
+      <header className="v26-heading">
+        <h1>{panelCopy.report}</h1>
+      </header>
       <DebtsReportClient
+        methodLabels={PAYMENT_METHOD_LABELS}
+        costsPath={
+          (await restricted(session)).includes('costs')
+            ? undefined
+            : '/' + session.panel + '/operations/costs'
+        }
         {...data}
         basePath={session.basePath}
         q={q}

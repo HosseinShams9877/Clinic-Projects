@@ -1,3 +1,5 @@
+import {ui as panelCopy} from '@/app/_panel-view/catalog'
+import {CycleBoard} from '@/app/_panel-view/cycle-board'
 /**
  * The desk's contact list — `02-architecture.md` §9's `reception/cycles.html`.
  *
@@ -160,7 +162,7 @@ export default async function ReceptionCyclesPage({
         <p className="text-sm text-ink-2">{CYCLES_PAGE.reception.lead}</p>
       </div>
 
-      <CyclesKpi counts={counts} />
+<CycleBoard session={session} rows={activeRows} offset={offset}/><details className="v26-extra" open={Object.keys(params).length>0}><summary>{panelCopy.courseDetails}</summary><div className="grid gap-4">      <CyclesKpi counts={counts} />
 
       <CyclesTabs active={tab} basePath={BASE_PATH} filter={active} />
 
@@ -175,7 +177,7 @@ export default async function ReceptionCyclesPage({
         emptyMessage={tab === 'active' ? CYCLES_PAGE.empty.activeList : CYCLES_PAGE.empty.list}
       />
 
-      <Pagination page={page} totalPages={totalPages} hrefFor={hrefFor} />
+      <Pagination page={page} totalPages={totalPages} hrefFor={hrefFor} /></div></details>
     </div>
   )
 }

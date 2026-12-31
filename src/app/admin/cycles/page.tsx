@@ -1,3 +1,5 @@
+import {ui as panelCopy} from '@/app/_panel-view/catalog'
+import {CycleBoard} from '@/app/_panel-view/cycle-board'
 /**
  * The manager's cycle oversight — `02-architecture.md` §9's `admin/cycles.html`.
  *
@@ -193,7 +195,7 @@ export default async function AdminCyclesPage({
         </span>
       </div>
 
-      <CyclesKpi
+<CycleBoard session={session} rows={activeRows} offset={data.offset}/><details className="v26-extra" open={Object.keys(params).length>0}><summary>{panelCopy.courseDetails}</summary><div className="grid gap-4">      <CyclesKpi
         overdueCount={dueOverdue(dueRows, today, data.offset).length}
         dueThisWeekCount={dueThisWeek(dueRows, today, data.offset).length}
         activeCount={open.length}
@@ -224,7 +226,7 @@ export default async function AdminCyclesPage({
           {ADMIN_CYCLES.showingSuffix}
         </span>
         <Pagination page={page} totalPages={totalPages} hrefFor={hrefFor} />
-      </footer>
+      </footer></div></details>
     </div>
   )
 }

@@ -1,3 +1,9 @@
+import { DeskFollow } from '@/app/_panel-view/desk-follow'
+import { restricted } from '@/app/_operations/permissions'
+import { copy, type Data } from '@/app/_operations/catalog'
+import { ui as panelCopy } from '@/app/_panel-view/catalog'
+import { contactList as sessionContacts } from '@/modules/cycles'
+import { FollowList } from '@/app/_panel-view/follow-list'
 /**
  * The reception panel's home — «میز کار امروز», `02-architecture.md` §9's
  * `reception/` route.
@@ -54,9 +60,7 @@ import { contactList as debtContactList } from '@/modules/debts'
 import { todaysReminders } from '@/modules/notifications'
 
 import { PANEL_HOMES, RECEPTION_DESK, RECEPTION_APPOINTMENTS } from '@/app/catalog'
-import {
-  type ReminderCard,
-} from '@/app/_appointments/page-data'
+import { type ReminderCard } from '@/app/_appointments/page-data'
 import { RemindersPanel } from '@/app/_appointments/reminders-panel'
 import { FreeSlotsCard, type FreeSlot } from './_components/free-slots-card'
 import { KpiRow } from './_components/kpi-row'
@@ -65,11 +69,52 @@ import { TaskCartable, type TaskRow } from './_components/task-cartable'
 
 export const metadata: Metadata = { title: PANEL_HOMES.reception }
 
-import {can} from '@/modules/roles-permissions'
-import {mayOpen} from '@/app/_shell/features'
+import { can } from '@/modules/roles-permissions'
+import { mayOpen } from '@/app/_shell/features'
 export default async function DeskPage() {
   const session = await requireStaffPanel('reception')
-  const schedules=mayOpen(session.permissions,'appointments')
+  const calls =
+    can(session.permissions, 'act_on_cycles') && !(await restricted(session)).includes('calls')
+  const laser = calls
+    ? await runInTenantReadScope(session.permissions, prisma(), async (tx) => {
+        const clinic = await tx.clinic.findFirst({
+          where: {
+            tenantId: session.tenantId,
+            id: session.permissions.clinicId ?? undefined,
+            isActive: true,
+          },
+          orderBy: { id: 'asc' },
+          select: { id: true },
+        })
+        if (!clinic) return null
+        const records = await tx.operationRecord.findMany({
+          where: {
+            tenantId: session.tenantId,
+            scope: clinic.id,
+            area: 'calls',
+            kind: { in: ['call', 'recipient'] },
+          },
+          orderBy: { updatedAt: 'desc' },
+          select: { kind: true, ref: true, payload: true },
+        })
+        const rows = records.map((r) => ({ ...r, data: JSON.parse(r.payload) as Data }))
+        const event = rows.find(
+          (r) =>
+            r.kind === 'call' &&
+            r.data.type === panelCopy.laserType &&
+            r.data.status === copy.active,
+        )
+        const audience = rows.filter(
+          (r) => event && r.kind === 'recipient' && r.data.source === event.ref,
+        )
+        return {
+          title: event?.data.title || '',
+          total: audience.length,
+          booked: audience.filter((r) => r.data.appointment).length,
+        }
+      })
+    : null
+  const schedules = mayOpen(session.permissions, 'appointments')
   const now = realClock()
   const today = todayLocalDate(now)
 
@@ -77,13 +122,33 @@ export default async function DeskPage() {
     tenantContextOf({ tenantId: session.tenantId }),
     prisma(),
     async (tx) => {
-      const [dayAppointments, unrecorded, reminders, debtBuckets, windows] = await Promise.all([
-        schedules?clinicDay({ tx, ctx: session.permissions, clinicId: session.permissions.clinicId, localDate: today }):[],
-        schedules?unrecordedCartable({ tx, tenantId: session.tenantId }):[],
-        schedules?todaysReminders(tx, session.tenantId, now):[],
-        can(session.permissions,'view_debts')?debtContactList({ tx, ctx: session.permissions, now }):{overdue30:[],overdue7:[],overdue:[],dueSoon:[]},
-        schedules?doctorWindowsOnDay({ tx, tenantId: session.tenantId, clinicId: session.permissions.clinicId, weekday: jalaliWeekday(today) }):[],
-      ])
+      const [dayAppointments, unrecorded, reminders, debtBuckets, windows, contacts] =
+        await Promise.all([
+          schedules
+            ? clinicDay({
+                tx,
+                ctx: session.permissions,
+                clinicId: session.permissions.clinicId,
+                localDate: today,
+              })
+            : [],
+          schedules ? unrecordedCartable({ tx, tenantId: session.tenantId }) : [],
+          schedules ? todaysReminders(tx, session.tenantId, now) : [],
+          can(session.permissions, 'view_debts')
+            ? debtContactList({ tx, ctx: session.permissions, now })
+            : { overdue30: [], overdue7: [], overdue: [], dueSoon: [] },
+          schedules
+            ? doctorWindowsOnDay({
+                tx,
+                tenantId: session.tenantId,
+                clinicId: session.permissions.clinicId,
+                weekday: jalaliWeekday(today),
+              })
+            : [],
+          can(session.permissions, 'act_on_cycles')
+            ? sessionContacts({ tx, ctx: session.permissions, now })
+            : [],
+        ])
 
       // ── The KPI numbers ─────────────────────────────────────────────────
       const appointmentsCount = dayAppointments.filter(
@@ -212,6 +277,26 @@ export default async function DeskPage() {
 
       return (
         <div className="flex flex-col gap-4">
+          {can(session.permissions, 'act_on_cycles') && (
+            <>
+              <header className="v26-heading">
+                <h1>{panelCopy.reserveFollow}</h1>
+                <b>{dateLabel}</b>
+              </header>
+              <DeskFollow
+                laser={laser}
+                contacts={contacts.map((r) => ({
+                  id: r.id,
+                  name: r.customerName,
+                  mobile: r.mobile,
+                  doctor: r.doctorName,
+                  service: r.serviceName,
+                  number: r.dueSessionNumber,
+                  due: r.dueLocalDate ?? '—',
+                }))}
+              />
+            </>
+          )}
           <PageHeader
             dateLabel={dateLabel}
             countLabel={`${formatNumber(tasks.length)} ${RECEPTION_DESK.countTasksSuffix}`}
@@ -233,6 +318,7 @@ export default async function DeskPage() {
           </div>
 
           <FreeSlotsCard slots={freeSlots} gridHref="/reception/appointments" />
+          <FollowList session={session} />
         </div>
       )
     },

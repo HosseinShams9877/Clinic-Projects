@@ -1,3 +1,4 @@
+import {ui} from '@/app/_panel-view/catalog'
 /**
  * The staff page — `02-architecture.md` §9's `admin/staff.html`.
  *
@@ -77,7 +78,7 @@ import {
   NewStaffDialog,
   StaffRowActions,
 } from '@/app/_staff/staff-forms'
-import { OperationPermissions } from '@/app/_operations/permissions'
+import { restricted,OperationPermissions } from '@/app/_operations/permissions'
 import { requireFeature } from '@/app/_shell/feature-session'
 import { ROLE_DEFAULTS } from '@/modules/roles-permissions'
 import { LEAVE_STATUS_LABELS, type StaffRow } from '@/modules/staff'
@@ -132,17 +133,17 @@ export default async function StaffPage({ searchParams }: { readonly searchParam
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-bold text-ink">{STAFF_PAGE.title}</h1>
-          {session.panel==='admin'&&<OperationPermissions session={session}/>}
+
           <p className="text-sm text-ink-2">
             {`${toPersianDigits(data.staff.length)} ${ADMIN_STAFF.subUsers} · ${toPersianDigits(
               roleCount,
             )} ${ADMIN_STAFF.subRoles}`}
           </p>
         </div>
-        <NewStaffDialog />
+        <div className="flex flex-wrap gap-2"><NewStaffDialog />{session.panel==="admin"&&!(await restricted(session)).includes("attendance")&&<a className="v26-secondary" href="/admin/operations/attendance">{ui.staffTime}</a>}</div>
       </div>
 
-      <div
+      {session.panel==="admin"&&<OperationPermissions session={session}/>}<div
         role="status"
         className="flex items-start gap-3 rounded-md bg-info-bg px-4 py-3 text-sm text-info [border:1px_solid_var(--info)]"
       >

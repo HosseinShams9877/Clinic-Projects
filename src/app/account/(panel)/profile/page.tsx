@@ -77,7 +77,7 @@ export default async function AccountProfilePage() {
             {profile.lastName === null ? profile.firstName : `${profile.firstName} ${profile.lastName}`}
           </h2>
         </div>
-        <OwnProfileForm
+        <OwnProfileForm email={profile.email??null}
           firstName={profile.firstName}
           lastName={profile.lastName}
           mobile={profile.mobile}

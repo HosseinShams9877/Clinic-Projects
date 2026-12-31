@@ -68,7 +68,7 @@ export async function customerLedger(args: {
   return { balance, paid }
 }
 
-export async function listInstallments(tx: TransactionClient, tenantId: string, doctorId?:string,clinicId?:string|null) {
+export async function readInstallmentHistory(tx: TransactionClient, tenantId: string, doctorId?:string,clinicId?:string|null) {
   const rows = await tx.installment.findMany({
     where: {tenantId,...(doctorId||clinicId?{appointment:{...(doctorId?{doctorId}:{}),...(clinicId?{clinicId}:{})}}:{})},
     select: {
@@ -113,7 +113,11 @@ export async function listInstallments(tx: TransactionClient, tenantId: string, 
     orderBy: [{ appointmentId: 'asc' }, { sequence: 'asc' }],
   })
 
-  // 👈 فیلتر کردن: فقط رکوردهایی که هنوز بدهی‌شون بازه (paidAmount < totalPlanAmount)
+  return rows
+}
+
+export async function listInstallments(tx: TransactionClient, tenantId: string, doctorId?:string, clinicId?:string|null) {
+  const rows = await readInstallmentHistory(tx, tenantId, doctorId, clinicId)
   return rows.filter((row) => {
     const totalAmount = row.totalPlanAmount ?? row.amount
     return row.paidAmount < totalAmount

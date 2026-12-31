@@ -61,7 +61,7 @@ function OperationInput({
 }
 
 export function OperationDialog({
-  edit,
+  edit,defaults,
   title,
   today,
   options,
@@ -72,6 +72,7 @@ export function OperationDialog({
   children,
 }: {
   edit: Edit
+  defaults?:Record<string,string>
   title: string
   today: string
   options: Options
@@ -148,7 +149,7 @@ export function OperationDialog({
                               field.required &&
                               !['expiry', 'until'].includes(field.name)
                             ? today
-                            : ''
+                            : defaults?.[field.name]??''
                       return (
                         <OperationInput
                           key={line + ':' + field.name}

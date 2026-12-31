@@ -5,7 +5,7 @@ import { Button } from '@/core/components/button'
 import { formatMoney, fromUtcInstant, toPersianDigits } from '@/core/localization'
 import type { DebtRow } from '@/modules/debts'
 import { DebtsTable } from '@/app/_debts/debts-table'
-import { navFinance } from '@/app/catalog'
+import { ui } from '../_panel-view/catalog'
 import { board } from '@/app/_operation-views/catalog'
 
 export type CollectionItem = DebtRow & { type: string }
@@ -13,12 +13,14 @@ export type CollectionHistory = { key: string; at: Date; author: string; note: s
 
 export function CollectionWorkspace({
   rows,
+  startFollow,
   history,
   panel,
   allowPayment,
   allowFollow,
   offset,
 }: {
+  startFollow: boolean
   rows: readonly CollectionItem[]
   history: Record<string, CollectionHistory[]>
   panel: 'admin' | 'reception' | 'doctor'
@@ -31,10 +33,11 @@ export function CollectionWorkspace({
   const date = (value: Date | null) =>
     value ? toPersianDigits(fromUtcInstant(value, offset).localDate) : '—'
   return (
-    <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(16rem,1fr)]">
+    <div className="v26-two">
       <section className="min-w-0 overflow-hidden rounded-xl border border-line-2 bg-surface shadow-sm">
         <h2 className="px-4 py-3 text-base font-bold">{board.collectionList}</h2>
         <DebtsTable
+          startFollow={startFollow}
           rows={rows}
           showActions={allowPayment || allowFollow}
           allowPayment={allowPayment}
@@ -47,7 +50,7 @@ export function CollectionWorkspace({
       {selected && (
         <aside className="self-start overflow-hidden rounded-xl border border-line-2 bg-surface shadow-sm">
           <header className="border-b border-line bg-surface-2 px-4 py-3 font-bold">
-            {navFinance.follow}
+            {ui.followDetails}
           </header>
           <div className="space-y-4 p-4 text-sm">
             <div>
@@ -58,6 +61,9 @@ export function CollectionWorkspace({
                 {selected.serviceName} {selected.doctorName && '· ' + selected.doctorName}
               </p>
             </div>
+            <p className="text-ink-2">
+              {selected.customerMobile} · {selected.lastFollowerName || '—'}
+            </p>
             <dl className="grid grid-cols-2 gap-3 rounded-lg bg-brand-50 p-3">
               <div>
                 <dt>{board.openingBalance}</dt>
@@ -66,6 +72,10 @@ export function CollectionWorkspace({
               <div>
                 <dt>{board.dueDate}</dt>
                 <dd>{toPersianDigits(selected.dueLocalDate)}</dd>
+              </div>
+              <div>
+                <dt>{ui.promise}</dt>
+                <dd>{toPersianDigits(selected.lastPromiseDate || '—')}</dd>
               </div>
               <div>
                 <dt>{board.nextFollow}</dt>

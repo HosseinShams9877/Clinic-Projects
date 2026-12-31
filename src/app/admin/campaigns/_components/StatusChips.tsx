@@ -42,7 +42,7 @@ export interface StatusChipsProps {
 export function StatusChips({ chips, active, hrefFor }: StatusChipsProps) {
   return (
     <nav
-      className="flex flex-wrap items-center gap-2"
+      className="v26-tabs"
       aria-label={ADMIN_CAMPAIGNS.resultsTitle}
     >
       <Chip

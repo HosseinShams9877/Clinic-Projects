@@ -496,6 +496,7 @@ model Customer {
 
   acquisitionSource String?
   residenceArea     String?
+  email             String?
   medicalHistory    String?
   sensitivities     String?
   doctorNote        String?

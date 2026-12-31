@@ -1,3 +1,4 @@
+import { ui } from '@/app/_panel-view/catalog'
 /**
  * The lead cartable — `02-architecture.md` §9's `reception/leads.html`.
  *
@@ -34,27 +35,15 @@ import Link from 'next/link'
 
 import { prisma, runInTenantScope } from '@/core/db'
 import { ACQUISITION_SOURCE_LABELS, LEAD_STATUS_LABELS } from '@/modules/customers'
-import {
-  AcquisitionSource,
-  LeadStatus,
-  isMember,
-} from '@/core/constants'
-import {
-  dateToLocalDate,
-  formatDate,
-  formatPercent,
-  toPersianDigits,
-} from '@/core/localization'
+import { AcquisitionSource, LeadStatus, isMember } from '@/core/constants'
+import { dateToLocalDate, formatDate, formatPercent, toPersianDigits } from '@/core/localization'
 import { cx } from '@/core/lib'
 import { Icon } from '@/core/components/icons'
 import type { IconName } from '@/core/components/icons'
 
 import { LEADS_PAGE, RECEPTION_LEADS } from '@/app/catalog'
 import { loadLeadsCartable } from '@/app/_customers/page-data'
-import {
-  LeadRowActions,
-  NewLeadDialog,
-} from '@/app/_customers/lead-forms'
+import { LeadRowActions, NewLeadDialog } from '@/app/_customers/lead-forms'
 import { requireFeature } from '@/app/_shell/feature-session'
 import { Pagination, paginate, pageFromParam } from '@/app/_components/Pagination'
 
@@ -85,10 +74,20 @@ export default async function LeadsPage({
     loadLeadsCartable({ tx, ctx: session.permissions, status }),
   )
 
+  const source = asString(params.source),
+    q = asString(params.q).trim()
+  const filtered = data.rows.filter(
+    (row) =>
+      (!source || row.acquisitionSource === source) &&
+      (!q || leadName(row).includes(q) || row.mobile.includes(q)),
+  )
+  const search = new URLSearchParams()
+  if (source) search.set('source', source)
+  if (q) search.set('q', q)
   const page = pageFromParam(params.page)
-  const { slice, totalPages } = paginate(data.rows, page)
+  const { slice, totalPages } = paginate(filtered, page)
   const hrefFor = (next: number): string => {
-    const sp = new URLSearchParams()
+    const sp = new URLSearchParams(search)
     if (status !== undefined && status !== '') sp.set(STATUS_PARAM, status)
     if (next > 1) sp.set('page', String(next))
     const qs = sp.toString()
@@ -100,16 +99,44 @@ export default async function LeadsPage({
       <div className="flex flex-col gap-3 panel:flex-row panel:items-end panel:justify-between">
         <div className="flex flex-col gap-3">
           <h1 className="text-2xl font-bold text-ink">{LEADS_PAGE.title}</h1>
-          <p className="text-sm text-ink-2">{LEADS_PAGE.lead}</p>
+          <p className="text-sm text-ink-2">
+            {toPersianDigits(data.counts.newCount + data.counts.followingCount)} · {LEADS_PAGE.lead}
+          </p>
         </div>
         <NewLeadDialog />
       </div>
 
       <CountsRow counts={data.counts} />
 
-      <ChipBar status={status ?? ''} />
+      <form className="flex flex-wrap gap-3">
+        {status && <input type="hidden" name="status" value={status} />}
+        <input
+          type="search"
+          className="v26-control grow"
+          placeholder={ui.leadSearch}
+          name="q"
+          defaultValue={q}
+        />
+        <select
+          className="v26-control grow"
+          aria-label={ui.source}
+          name="source"
+          defaultValue={source}
+        >
+          <option value="">{ui.allSources}</option>
+          {Array.from(new Set([...data.rows.map((r) => r.acquisitionSource), source]))
+            .filter(Boolean)
+            .map((v) => (
+              <option key={v} value={v!}>
+                {sourceLabel(v)}
+              </option>
+            ))}
+        </select>
+        <button className="v26-secondary">{ui.search}</button>
+      </form>
+      <ChipBar search={search} status={status ?? ''} />
 
-      {data.rows.length === 0 ? (
+      {filtered.length === 0 ? (
         <p className="rounded-lg border border-line bg-surface px-4 py-8 text-center text-sm text-ink-3">
           {LEADS_PAGE.empty}
         </p>
@@ -136,16 +163,10 @@ export default async function LeadsPage({
                   </td>
                   <td className="px-4 py-3 text-ink-2">{sourceLabel(row.acquisitionSource)}</td>
                   <td className="px-4 py-3">
-                    {row.leadStatus === null ? (
-                      '—'
-                    ) : (
-                      <StatusBadge status={row.leadStatus} />
-                    )}
+                    {row.leadStatus === null ? '—' : <StatusBadge status={row.leadStatus} />}
                   </td>
                   <td className="px-4 py-3 text-ink-2 tabular-nums">
-                    {row.leadNextContactAt === null
-                      ? '—'
-                      : formatRowDate(row.leadNextContactAt)}
+                    {row.leadNextContactAt === null ? '—' : formatRowDate(row.leadNextContactAt)}
                   </td>
                   <td className="px-4 py-3 text-ink-2 tabular-nums">
                     {formatRowDate(row.createdAt)}
@@ -181,11 +202,31 @@ function CountsRow({
   const total = counts.newCount + counts.followingCount + counts.convertedCount + counts.lostCount
   const rate = total === 0 ? 0 : counts.convertedCount / total
   return (
-    <div className="grid grid-cols-2 gap-3 panel:grid-cols-4">
-      <CountCard label={RECEPTION_LEADS.kpi.unanswered} value={toPersianDigits(counts.newCount)} icon="phone" tone="bg-warn-bg text-warn" />
-      <CountCard label={RECEPTION_LEADS.kpi.conversionRate} value={formatPercent(rate)} icon="success" tone="bg-ok-bg text-ok" />
-      <CountCard label={RECEPTION_LEADS.kpi.total} value={toPersianDigits(total)} icon="customers" tone="bg-info-bg text-info" />
-      <CountCard label={RECEPTION_LEADS.kpi.following} value={toPersianDigits(counts.followingCount)} icon="message" tone="bg-brand-50 text-brand" />
+    <div className="v26-cards">
+      <CountCard
+        label={RECEPTION_LEADS.kpi.unanswered}
+        value={toPersianDigits(counts.newCount)}
+        icon="phone"
+        tone="bg-warn-bg text-warn"
+      />{' '}
+      <CountCard
+        label={RECEPTION_LEADS.kpi.following}
+        value={toPersianDigits(counts.followingCount)}
+        icon="message"
+        tone="bg-brand-50 text-brand"
+      />{' '}
+      <CountCard
+        label={ui.converted}
+        value={toPersianDigits(counts.convertedCount)}
+        icon="customers"
+        tone="bg-info-bg text-info"
+      />{' '}
+      <CountCard
+        label={RECEPTION_LEADS.kpi.conversionRate}
+        value={formatPercent(rate)}
+        icon="success"
+        tone="bg-ok-bg text-ok"
+      />
     </div>
   )
 }
@@ -218,7 +259,7 @@ function CountCard({
 /* ── The filter chips ──────────────────────────────────────────────────────── */
 
 /** The five chips — all four states and the one that shows them all. */
-function ChipBar({ status }: { readonly status: string }) {
+function ChipBar({ status, search }: { readonly status: string; search: URLSearchParams }) {
   const chips: readonly { readonly key: string; readonly label: string }[] = [
     { key: '', label: LEADS_PAGE.chips.all },
     ...Object.values(LeadStatus).map((value) => ({
@@ -228,10 +269,12 @@ function ChipBar({ status }: { readonly status: string }) {
   ]
 
   return (
-    <nav className="flex flex-wrap gap-2" aria-label={LEADS_PAGE.title}>
+    <nav className="v26-tabs" aria-label={LEADS_PAGE.title}>
       {chips.map((chip) => {
         const active = chip.key === status
-        const href = chip.key === '' ? BASE_PATH : `${BASE_PATH}?${STATUS_PARAM}=${chip.key}`
+        const sp = new URLSearchParams(search)
+        if (chip.key) sp.set(STATUS_PARAM, chip.key)
+        const href = BASE_PATH + (sp.size ? '?' + sp.toString() : '')
         return (
           <Link
             key={chip.key}

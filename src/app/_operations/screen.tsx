@@ -12,7 +12,7 @@ import { restricted } from './permissions'
 import { can } from '@/modules/roles-permissions'
 import { operationGate } from './catalog'
 import { Workspace } from './workspace'
-import { FinanceTabs } from '@/app/_payments/finance-tabs'
+import { AccountsPage } from '@/app/_payments/accounts-page'
 import { submit } from './actions'
 import { financeAreas, ledgerText as t } from './catalog'
 import { ledgerView } from './ledger'
@@ -21,7 +21,13 @@ import { board } from '@/app/_operation-views/catalog'
 
 export interface ScreenProps {
   params: Promise<{ area: string }>
-  searchParams: Promise<{ branch?: string; month?: string; document?: string }>
+  searchParams: Promise<{
+    branch?: string
+    month?: string
+    document?: string
+    type?: string
+    view?: string
+  }>
 }
 function present(s: Store) {
   const { area, panel, list, find, today, actor } = s
@@ -35,7 +41,7 @@ function present(s: Store) {
       expiring = 0
     for (const r of list('item')) {
       const itemBatches = list('batch').filter((batch) => batch.data.item === r.ref)
-      const batches = itemBatches.filter(batch => Number(batch.data.quantity) > 0)
+      const batches = itemBatches.filter((batch) => Number(batch.data.quantity) > 0)
       const valid = batches.filter((b) => !b.data.expiry || b.data.expiry >= today)
       const nextBatch = [...valid].sort((a, b) =>
         (a.data.expiry || '9999').localeCompare(b.data.expiry || '9999'),
@@ -194,6 +200,7 @@ function present(s: Store) {
         .sort()
       show(r, {
         ...Object.fromEntries(Object.entries(m).map(([k, v]) => [k, String(v)])),
+        difference: String(m.extra - m.early - m.late),
         entry: entries[0] ?? '',
         exit: sorted.some((a) => a.data.entry && !a.data.exit)
           ? ''
@@ -282,20 +289,39 @@ function present(s: Store) {
 export async function Screen({ panel, params, searchParams }: ScreenProps & { panel: Staff }) {
   const area = (await params).area as Area
   const session = await authorize(panel, area)
+  if (area === 'receivables' || area === 'payables')
+    return <AccountsPage session={session} panel={panel} params={await searchParams} area={area} />
   const gate = operationGate(panel, 'suppliers')
   const supplierLink =
     area === 'inventory' &&
     !(await restricted(session)).includes('suppliers') &&
     (!gate || can(session.permissions, gate))
-  const { branch, month: input, document } = await searchParams
+  const { branch, month: input, document, type, view } = await searchParams
   const result = await runInTenantReadScope(session.permissions, prisma(), async (tx) => {
     const s = await load(tx, session, panel, area, branch || '')
     if (panel === 'doctor' && area === 'inventory') delete s.options.supplier
     const chosen = toLatinDigits(typeof input === 'string' ? input : '')
     const month = isValidLocalDate(chosen + '-01') ? chosen : s.today.slice(0, 7)
+    const presentation = financeAreas.includes(area) ? await ledgerView(s, month) : present(s)
+    if (area === 'calls' && can(session.permissions, 'view_all_customers')) {
+      const audience = s.list('recipient')
+      const targets = audience.flatMap((r) => (r.data.target ? [r.data.target] : []))
+      const contacts = await tx.customer.findMany({
+        where: {
+          tenantId: session.tenantId,
+          id: { in: targets },
+          OR: [{ primaryClinicId: null }, { primaryClinicId: s.scope }],
+        },
+        select: { id: true, mobile: true },
+      })
+      const phones = new Map(contacts.map((c) => [c.id, c.mobile]))
+      const numbers = new Map(audience.map((r) => [r.ref, phones.get(r.data.target ?? '')]))
+      for (const row of presentation.rows)
+        if (row.kind === 'recipient') row.data.mobile = numbers.get(row.ref) || ''
+    }
     return {
       month,
-      ...(financeAreas.includes(area) ? await ledgerView(s, month) : present(s)),
+      ...presentation,
       options: s.options,
       create: createKinds(s),
       scope: s.scope,
@@ -306,11 +332,8 @@ export async function Screen({ panel, params, searchParams }: ScreenProps & { pa
   })
   return (
     <div className="flex min-w-0 flex-col gap-5">
-      {(area === 'receivables' ||
-        area === 'payables' ||
-        area === 'expenses' ||
-        area === 'costs') && <FinanceTabs session={session} panel={panel} active={area} />}
       <Workspace
+        mode={type || view}
         supplierLink={supplierLink}
         inventoryLimited={panel === 'doctor' && area === 'inventory'}
         headerControls={
@@ -364,7 +387,7 @@ export async function Screen({ panel, params, searchParams }: ScreenProps & { pa
           </>
         }
         document={document}
-        key={area + ':' + result.scope + ':' + (document ?? '')}
+        key={area + ':' + (view || type || '') + ':' + result.scope + ':' + (document ?? '')}
         {...result}
         area={area}
         submit={submit.bind(null, panel, area, result.scope, result.version)}

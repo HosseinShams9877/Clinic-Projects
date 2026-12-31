@@ -41,7 +41,7 @@ export interface CategoryChipsProps {
 export function CategoryChips({ chips, active, hrefFor }: CategoryChipsProps) {
   return (
     <nav
-      className="flex flex-wrap items-center gap-2"
+      className="v26-tabs"
       aria-label={ADMIN_SERVICES.categoriesLabel}
     >
       <Chip

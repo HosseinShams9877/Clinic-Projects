@@ -10,6 +10,7 @@ import type { IconName } from '@/core/components/icons'
 import { addLocalDays, asLocalDate } from '@/core/localization'
 
 export const board = {
+  expiryHint:'تا ۶۰ روز آینده', articleType:'مقاله',
   search: 'جست‌وجو',
   stockSearch: 'نام کالا، کد یا سری ساخت',
   patientSearch: 'نام مراجع یا شماره سند',
@@ -179,7 +180,7 @@ export const presentation: Record<
 > = {
   inventory: {
     heading: 'انبار',
-    description: 'موجودی قابل مصرف، انقضا و گردش کالا',
+    description: 'موجودی و گردش کالا',
     icon: 'services',
     primary: 'receipt',
     views: [
@@ -270,12 +271,8 @@ export const presentation: Record<
         'تأمین‌کنندگان',
         columns(
           { key: 'name', label: 'تأمین‌کننده', secondary: ['address'] },
-          'mobile',
+          {key:'mobile',label:'تماس'},
           { key: 'itemCount', label: board.coveredItems },
-          'total',
-          'paid',
-          'balance',
-          'enabled',
         ),
         ['enabled'],
       ),
@@ -314,23 +311,17 @@ export const presentation: Record<
     ],
   },
   attendance: {
-    description: 'ثبت روزانه تردد، گزارش ماهانه و برنامه کاری کارکنان',
+    heading:'حضور و غیاب کارکنان', description: 'ثبت روزانه تردد و برنامه کاری',
     icon: 'clock',
     primary: 'attendance',
     views: [
       view(
         'shift',
-        'تردد روزانه',
+        'حضور روزانه',
         columns(
-          'person',
-          'day',
-          { key: 'workWindow', label: 'شیفت' },
-          'entry',
-          'exit',
-          'work',
-          'late',
-          'early',
-          'extra',
+          {key:'person',label:'کارمند'},
+          { key: 'workWindow', label: 'شیفت برنامه‌ریزی‌شده' },
+          'entry','exit',{key:'work',label:'کارکرد خالص'},{key:'difference',label:'کسری / اضافه'},
           'status',
         ),
         ['person', 'status'],
@@ -344,7 +335,7 @@ export const presentation: Record<
       ),
       view(
         'schedule',
-        'برنامه کاری',
+        'برنامه کاری کارکنان',
         columns(
           'person',
           'day',
@@ -378,7 +369,7 @@ export const presentation: Record<
   },
   disruptions: {
     heading: 'اطلاع‌رسانی اختلالات',
-    description: 'نوبت‌های تحت تأثیر و پیگیری اطلاع‌رسانی',
+    description: 'مدیریت نوبت‌های متاثر و پیگیری تماس',
     icon: 'alert',
     primary: 'incident',
     views: [
@@ -388,9 +379,9 @@ export const presentation: Record<
         columns(
           { key: 'title', label: 'اختلال / تاریخ', secondary: ['type', 'day'] },
           { key: 'workWindow', label: board.range },
-          'audience',
-          'contacted',
-          'status',
+          {key:'audience',label:'گیرندگان'},
+          {key:'contacted',label:'پیگیری'},
+          {key:'status',label:'وضعیت رزرو'},
         ),
         ['type', 'status'],
         { date: 'day' },
@@ -499,7 +490,7 @@ export const presentation: Record<
     ],
   },
   cms: {
-    description: 'مدیریت صفحات، مقالات، پیش‌نویس‌ها و انتشار',
+    description: 'مدیریت صفحات، مقالات، خدمات و محتوای عمومی وب‌سایت کلینیک',
     icon: 'image',
     primary: 'content',
     views: [
@@ -551,7 +542,7 @@ export const presentation: Record<
   },
   expenses: {
     heading: 'هزینه‌ها',
-    description: 'حقوق، هزینه‌های عمومی و مصرف واقعی مواد',
+    description: 'مدیریت حقوق، هزینه‌های عمومی و مصرف مواد',
     icon: 'invoice',
     views: [
       view(

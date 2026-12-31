@@ -2,6 +2,8 @@
 
 'use server'
 
+import { ui } from '@/app/_panel-view/catalog'
+import { z } from 'zod'
 import { revalidatePath } from 'next/cache'
 
 import { prisma, runInTenantScope } from '@/core/db'
@@ -18,10 +20,7 @@ import {
   blockRanges,
   doctorWindowsOnDay,
 } from '@/modules/appointments'
-import {
-  readPaymentSettings,
-  refundAmountFor,
-} from '@/modules/payments'
+import { readPaymentSettings, refundAmountFor } from '@/modules/payments'
 import {
   MESSAGES as CUSTOMER_MESSAGES,
   recordOwnConsent,
@@ -36,7 +35,8 @@ export type PanelActionResult<T = void> =
 function failureMessage(error: unknown, fallback: string): string {
   if (error instanceof Error && 'messageKey' in error) {
     const key = (error as { readonly messageKey: string }).messageKey
-    if (key in APPOINTMENT_MESSAGES) return APPOINTMENT_MESSAGES[key as keyof typeof APPOINTMENT_MESSAGES]
+    if (key in APPOINTMENT_MESSAGES)
+      return APPOINTMENT_MESSAGES[key as keyof typeof APPOINTMENT_MESSAGES]
     if (key in CUSTOMER_MESSAGES) return CUSTOMER_MESSAGES[key as keyof typeof CUSTOMER_MESSAGES]
   }
   return fallback
@@ -117,7 +117,11 @@ export async function getAvailableSlotsAction(args: {
     return await runInTenantScope(session.permissions, prisma(), async (tx) => {
       // 1. خواندن نوبت فعلی برای گرفتن dr, clinic, service, duration
       const current = await tx.appointment.findFirst({
-        where: { id: args.appointmentId, tenantId: session.tenantId, customerId: session.customerId },
+        where: {
+          id: args.appointmentId,
+          tenantId: session.tenantId,
+          customerId: session.customerId,
+        },
         select: {
           doctorId: true,
           clinicId: true,
@@ -154,16 +158,22 @@ export async function getAvailableSlotsAction(args: {
         },
         select: { localTime: true, durationMinutes: true },
       })
-      
+
       // 4. ساخت اسلات‌ها
-      const range = window.ranges[0] 
+      const range = window.ranges[0]
       if (!range) return { ok: true as const, slots: [] }
 
       const slotDay = {
         doctorId: current.doctorId,
         localDate: targetDate,
-        shift: { startTime: minutesToTime(range.startMinute), endTime: minutesToTime(range.endMinute) },
-        hours: { startTime: minutesToTime(range.startMinute), endTime: minutesToTime(range.endMinute) },
+        shift: {
+          startTime: minutesToTime(range.startMinute),
+          endTime: minutesToTime(range.endMinute),
+        },
+        hours: {
+          startTime: minutesToTime(range.startMinute),
+          endTime: minutesToTime(range.endMinute),
+        },
         durationMinutes: current.durationMinutes,
         slotMinutes: range.slotMinutes,
         blocks: blockRanges(existingAppointments),
@@ -171,7 +181,7 @@ export async function getAvailableSlotsAction(args: {
       }
 
       const slots = generateSlots(slotDay, settings)
-      const availableTimes = slots.filter(s => s.available).map(s => s.time)
+      const availableTimes = slots.filter((s) => s.available).map((s) => s.time)
 
       return { ok: true as const, slots: availableTimes }
     })
@@ -184,13 +194,25 @@ export async function updateOwnProfileAction(args: {
   readonly firstName: string
   readonly lastName: string
   readonly birthDate: string | null
+  readonly email?: string
   readonly residenceArea: string | null
 }): Promise<PanelActionResult> {
   const session = await resolveCustomerPanel()
+  if (
+    args.email !== undefined &&
+    !z
+      .string()
+      .trim()
+      .max(254)
+      .pipe(z.union([z.literal(''), z.email()]))
+      .safeParse(args.email).success
+  )
+    return { ok: false, message: ui.emailInvalid }
 
   try {
     await runInTenantScope(session.permissions, prisma(), async (tx) => {
       await updateOwnProfile({
+        ...(args.email !== undefined ? { email: args.email.trim() || null } : {}),
         tx,
         tenantId: session.tenantId,
         customerId: session.customerId,

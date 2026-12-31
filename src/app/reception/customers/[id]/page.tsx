@@ -1,3 +1,4 @@
+import { VisitHistory } from '@/app/_customers/visit-history'
 import { readDebtSettings } from '@/modules/debts'
 import { CustomerDocuments } from '@/app/_payments/customer-documents'
 /**
@@ -89,7 +90,7 @@ export default async function ReceptionCustomerDetailPage({
       const cycles = await customerCycles({ tx, tenantId: session.tenantId, customerId: id })
       const messages = await customerMessageHistory({ tx, tenantId: session.tenantId, customerId: id })
       const notes = await getCustomerNotes({ tx, tenantId: session.tenantId, customerId: id })
-      
+
       const internalNotes = await tx.internalNote.findMany({
         where: { customerId: id },
         include: { 
@@ -119,12 +120,12 @@ export default async function ReceptionCustomerDetailPage({
       return null
     }
   })
-  
+
   if (data === null) notFound()
 
   const { profile, primaryDoctorName, primaryClinicName, injections, injectionCounts, followUps, cycles, messages, notes, internalNotes, installments, utcOffsetMinutes } = data
   const name = profile.lastName === null ? profile.firstName : `${profile.firstName} ${profile.lastName}`
-  
+
   const appts = paginate(dbAppts, apptsPage)
   const basePath = `/reception/customers/${id}`
   const customerAge = profile.birthDate ? calculateAge(profile.birthDate) : '—'
@@ -172,7 +173,7 @@ export default async function ReceptionCustomerDetailPage({
       const paidForThisAppt = profile.payments
         .filter((p: any) => p.appointmentId === appt.id)
         .reduce((sum: bigint, p: any) => sum + BigInt(p.amount || 0), 0n);
-      
+
       const remaining = appt.priceAtBooking - paidForThisAppt;
       if (remaining > 0n) {
         openDebts.push({
@@ -221,7 +222,33 @@ export default async function ReceptionCustomerDetailPage({
 
       {/* نوار تب‌ها */}
       <div className="w-full overflow-x-auto pb-1">
-        <CustomerTabs
+        <div className="grid w-full grid-cols-2 gap-2.5 sm:gap-3 panel:grid-cols-4">
+            <KpiTile
+              label="تعداد مراجعات"
+              value={toPersianDigits(dbAppts.length)}
+              icon="appointment"
+              tone="bg-info-bg text-info"
+            />
+            <KpiTile
+              label="دوره‌های فعال"
+              value={toPersianDigits(activeCycles.length)}
+              icon="treatment"
+              tone="bg-ok-bg text-ok"
+            />
+            <KpiTile
+              label="مانده بدهی"
+              value={formatMoney(balance)}
+              icon="debt"
+              tone="bg-warn-bg text-warn"
+            />
+            <KpiTile
+              label="کل پرداختی"
+              value={formatMoney(profile.paidTotal)}
+              icon="payment"
+              tone="bg-brand-50 text-brand"
+            />
+          </div>
+      <CustomerTabs
           basePath={basePath}
           active={tab}
           summaryLabel={RECEPTION_CUSTOMERS.tabs.summary}
@@ -230,7 +257,8 @@ export default async function ReceptionCustomerDetailPage({
       </div>
 
       {/* محتوای تب‌ها */}
-      {tab === 'injections' && (
+      {tab === 'history' && <VisitHistory rows={dbAppts} />}
+{tab === 'injections' && (
         <div className="w-full min-w-0">
           <InjectionTab
             rows={injections}
@@ -298,33 +326,6 @@ export default async function ReceptionCustomerDetailPage({
 
       {tab === 'summary' && (
         <div className="flex w-full min-w-0 flex-col gap-5 sm:gap-6">
-          {/* KPI ها */}
-          <div className="grid w-full grid-cols-2 gap-2.5 sm:gap-3 panel:grid-cols-4">
-            <KpiTile
-              label="تعداد مراجعات"
-              value={toPersianDigits(dbAppts.length)}
-              icon="appointment"
-              tone="bg-info-bg text-info"
-            />
-            <KpiTile
-              label="دوره‌های فعال"
-              value={toPersianDigits(activeCycles.length)}
-              icon="treatment"
-              tone="bg-ok-bg text-ok"
-            />
-            <KpiTile
-              label="مانده بدهی"
-              value={formatMoney(balance)}
-              icon="debt"
-              tone="bg-warn-bg text-warn"
-            />
-            <KpiTile
-              label="کل پرداختی"
-              value={formatMoney(profile.paidTotal)}
-              icon="payment"
-              tone="bg-brand-50 text-brand"
-            />
-          </div>
 
           {/* محتوای اصلی + سایدبار */}
           <div className="grid w-full grid-cols-1 gap-5 sm:gap-6 panel:grid-cols-[1fr_320px] panel:items-start">

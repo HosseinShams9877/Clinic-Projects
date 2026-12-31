@@ -15,6 +15,7 @@ export interface OwnProfile {
   readonly lastName: string | null
   readonly mobile: string
   readonly birthDate: string | null
+  readonly email?:string|null
   readonly residenceArea: string | null
   readonly consentSms: boolean
   readonly consentWhatsApp: boolean
@@ -42,6 +43,7 @@ export async function readOwnProfile(args: {
       lastName: true,
       mobile: true,
       birthDate: true,
+      email:true,
       residenceArea: true,
       consentSms: true,
       consentWhatsApp: true,
@@ -60,6 +62,7 @@ export async function updateOwnProfile(args: {
   readonly firstName?: string
   readonly lastName?: string | null
   readonly birthDate?: string | null
+  readonly email?:string|null
   readonly residenceArea?: string | null
 }): Promise<void> {
   const row = await args.tx.customer.findFirst({
@@ -83,6 +86,7 @@ export async function updateOwnProfile(args: {
       lastName,
       searchName: `${firstName} ${lastName ?? ''}`.trim(),
       birthDate: args.birthDate === undefined ? undefined : (args.birthDate || null),
+      email:args.email,
       residenceArea: args.residenceArea === undefined ? undefined : (args.residenceArea || null),
     },
   })

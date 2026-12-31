@@ -1,3 +1,5 @@
+import {ui as panelCopy} from '@/app/_panel-view/catalog'
+import {CycleBoard} from '@/app/_panel-view/cycle-board'
 /**
  * The doctor's own courses — `02-architecture.md` §9's `doctor/cycles.html`.
  *
@@ -79,7 +81,7 @@ export default async function DoctorCyclesPage({ searchParams }: { readonly sear
         <p className="text-sm text-ink-2">{CYCLES_PAGE.doctor.lead}</p>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 panel:grid-cols-3">
+<CycleBoard session={session} rows={rows} offset={offset}/><details className="v26-extra" open={page>1}><summary>{panelCopy.courseDetails}</summary><div className="grid gap-4">      <div className="grid grid-cols-1 gap-3 panel:grid-cols-3">
         <CycleKpi label={DOCTOR_CYCLES.kpi.active} value={formatNumber(active)} icon="treatment" tone="bg-info-bg text-info" />
         <CycleKpi label={DOCTOR_CYCLES.kpi.overdue} value={formatNumber(overdue)} icon="alert" tone="bg-warn-bg text-warn" />
         <CycleKpi label={DOCTOR_CYCLES.kpi.completionRate} value={formatPercent(completionRate)} icon="confirm" tone="bg-ok-bg text-ok" />
@@ -87,7 +89,7 @@ export default async function DoctorCyclesPage({ searchParams }: { readonly sear
 
       <CyclesTable rows={slice} utcOffsetMinutes={offset} emptyMessage={CYCLES_PAGE.empty.doctor} />
 
-      <Pagination page={page} totalPages={totalPages} hrefFor={hrefFor} />
+      <Pagination page={page} totalPages={totalPages} hrefFor={hrefFor} /></div></details>
     </div>
   )
 }

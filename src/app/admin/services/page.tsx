@@ -1,3 +1,5 @@
+import { ui as panelCopy } from '@/app/_panel-view/catalog'
+import { ui } from '@/app/_panel-view/catalog'
 /**
  * The services catalogue — `02-architecture.md` §9's `admin/services.html`.
  *
@@ -52,7 +54,7 @@ import { ADMIN_SERVICES } from '@/app/admin/catalog'
 import { Pagination, paginate, pageFromParam } from '@/app/_components/Pagination'
 import { loadServicesCatalogue } from '@/app/_services/page-data'
 import { NewServiceDialog, ServiceRowActions } from '@/app/_services/service-forms'
-import {shortcuts} from '@/app/_operations/catalog'
+import { shortcuts } from '@/app/_operations/catalog'
 import { requireFeature } from '@/app/_shell/feature-session'
 import { SERVICE_CATEGORY_LABELS, SERVICE_STATUS_LABELS } from '@/modules/services'
 
@@ -66,7 +68,6 @@ import {
 export const metadata: Metadata = { title: SERVICES_PAGE.title }
 
 /** The page's own route, as the search form and the category chips link to. */
-
 
 /** One search param as a string, or '' when the URL does not name it. */
 function asString(value: string | string[] | undefined): string {
@@ -85,7 +86,7 @@ export default async function ServicesPage({
   readonly searchParams: PageSearchParams
 }) {
   const session = await requireFeature('services')
-  const BASE_PATH=session.basePath
+  const BASE_PATH = session.basePath
   const params = await searchParams
   const query = asString(params[SERVICE_QUERY_PARAM])
   const category = asString(params[SERVICE_CATEGORY_PARAM])
@@ -138,9 +139,11 @@ export default async function ServicesPage({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-bold text-ink">{SERVICES_PAGE.title}</h1>
-          <a href={'/'+session.panel+'/operations/inventory'} className="text-sm text-brand">{shortcuts.service}</a>
+          <a href={'/' + session.panel + '/operations/inventory'} className="text-sm text-brand">
+            {shortcuts.service}
+          </a>
           <p className="text-sm text-ink-2">
-            {`${toPersianDigits(data.rows.length)} ${ADMIN_SERVICES.subDefined} · ${toPersianDigits(
+            {ui.servicesHint} · {`${toPersianDigits(data.rows.length)} ${ADMIN_SERVICES.subDefined} · ${toPersianDigits(
               activeCount,
             )} ${ADMIN_SERVICES.subActive}`}
           </p>
@@ -148,13 +151,13 @@ export default async function ServicesPage({
         <NewServiceDialog />
       </div>
 
-      <div className="flex flex-col gap-3 rounded-lg border border-line bg-surface px-4 py-3 panel:flex-row panel:items-center panel:justify-between">
-        <ServiceSearchForm
-          basePath={BASE_PATH}
-          query={query}
-          category={category}
+      <div className="flex flex-col-reverse gap-3">
+        <ServiceSearchForm basePath={BASE_PATH} query={query} category={category} />
+        <CategoryChips
+          chips={chips}
+          active={category === '' ? null : category}
+          hrefFor={categoryHrefFor}
         />
-        <CategoryChips chips={chips} active={category === '' ? null : category} hrefFor={categoryHrefFor} />
       </div>
 
       {visible.length === 0 ? (
@@ -168,11 +171,10 @@ export default async function ServicesPage({
               <caption className="sr-only">{SERVICES_PAGE.title}</caption>
               <thead>
                 <tr className="border-b border-line bg-surface-2 text-ink-3">
-                  <Th>{SERVICES_PAGE.columns.name}</Th>
-                  <Th>{SERVICES_PAGE.columns.category}</Th>
-                <Th align="end">{SERVICES_PAGE.columns.price}</Th>
-<Th align="end">{SERVICES_PAGE.columns.duration}</Th>
-<Th align="end">{SERVICES_PAGE.columns.deposit}</Th>
+                  <Th>{panelCopy.serviceCategory}</Th>
+                  <Th align="end">{SERVICES_PAGE.columns.price}</Th>
+                  <Th align="end">{SERVICES_PAGE.columns.duration}</Th>
+
                   <Th>{SERVICES_PAGE.columns.doctors}</Th>
                   <Th>{SERVICES_PAGE.columns.status}</Th>
                   <Th>{SERVICES_PAGE.columns.actions}</Th>
@@ -181,17 +183,21 @@ export default async function ServicesPage({
               <tbody>
                 {slice.map((row) => (
                   <tr key={row.id} className="border-b border-line align-top last:border-b-0">
-                    <td className="px-4 py-3 font-semibold text-ink">{row.name}</td>
-                    <td className="px-4 py-3 text-ink-2">{categoryLabel(row.category)}</td>
+                    <td className="px-4 py-3 font-semibold text-ink">
+                      {row.name}
+                      <small className="block text-ink-3">{categoryLabel(row.category)}</small>
+                    </td>
                     <td className="px-4 py-3 text-end font-semibold text-ink tabular-nums">
                       {formatMoney(row.price)}
+                      <small className="block text-ink-3">
+                        {SERVICES_PAGE.columns.deposit}{' '}
+                        {row.depositAmount === 0n ? '—' : formatMoney(row.depositAmount)}
+                      </small>
                     </td>
                     <td className="px-4 py-3 text-end text-ink-2 tabular-nums">
                       {`${formatNumber(row.durationMinutes)}${ADMIN_SERVICES.durationSuffix}`}
                     </td>
-                    <td className="px-4 py-3 text-end text-ink-2 tabular-nums">
-                      {row.depositAmount === 0n ? '—' : formatMoney(row.depositAmount)}
-                    </td>
+
                     <td className="px-4 py-3 text-ink-2">
                       {row.doctorNames.length === 0 ? (
                         <span className="text-ink-3">—</span>

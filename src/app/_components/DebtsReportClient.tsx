@@ -1,8 +1,15 @@
 'use client'
 
+import { ui as panelCopy } from '@/app/_panel-view/catalog'
 import { useState } from 'react'
 import Link from 'next/link'
-import { formatMoney, formatNumber, toPersianDigits } from '@/core/localization'
+import {
+  dateToLocalDate,
+  formatDate,
+  formatMoney,
+  formatNumber,
+  toPersianDigits,
+} from '@/core/localization'
 import { Button } from '@/core/components/button'
 import { Field, TextInput } from '@/core/components/form'
 import { CONTROL_CLASSES } from '@/core/components/form/control-classes'
@@ -11,11 +18,13 @@ import { board } from '@/app/_operation-views/catalog'
 import { ADMIN_FINANCIAL_REPORTS, navFinance } from '@/app/catalog'
 import { Icon } from '@/core/components/icons'
 import type { DebtRow } from '@/modules/debts'
-import { PAYMENT_METHOD_LABELS } from '@/modules/payments/catalog'
+
 import type { FinancialSummaryReport, PaymentLine } from '@/modules/payments'
 import { DebtDetailsDialog } from '@/app/_components/DebtDetailsDialog'
 
 export function DebtsReportClient({
+  methodLabels,
+  costsPath,
   rows,
   uniqueDoctors,
   weekDueCount,
@@ -32,6 +41,8 @@ export function DebtsReportClient({
   month,
   allowDoctorFilter,
 }: {
+  costsPath?: string | undefined
+  methodLabels: Readonly<Record<string, string>>
   rows: readonly DebtRow[]
   uniqueDoctors: readonly { id: string; name: string }[]
   weekDueCount: number
@@ -42,7 +53,7 @@ export function DebtsReportClient({
   summary: FinancialSummaryReport
   /** 👈 خط‌های پرداخت — برای دیالوگِ «جزئیات پرداخت». */
   paymentLines: readonly PaymentLine[]
-  followUps?: readonly any[]
+  followUps?: readonly unknown[]
   basePath: string
   q: string
   doctorId: string
@@ -67,7 +78,7 @@ export function DebtsReportClient({
       : [
           [board.method, board.invoiceAmount, board.records],
           ...summary.byMethod.map((row) => [
-            PAYMENT_METHOD_LABELS[row.method] ?? row.method,
+            methodLabels[row.method] ?? row.method,
             String(row.amount),
             String(row.count),
           ]),
@@ -136,19 +147,17 @@ export function DebtsReportClient({
         </Link>
         <BoardExport filename={'financial-report-' + month} values={exportRows} />
       </form>
-      <nav
-        aria-label={board.records}
-        className="flex gap-1 overflow-x-auto rounded-lg border border-line-2 bg-surface p-1"
-      >
+      <nav aria-label={board.records} className="v26-tabs">
         {(
           [
-            ['summary', board.reportSummary],
-            ['cash', board.cashReport],
+            ['summary', panelCopy.summaryFinance],
+            ['cash', panelCopy.charts],
             ['debts', board.debtReport],
           ] as const
         ).map(([id, label]) => (
           <Button
             key={id}
+            className={id === 'cash' ? 'order-2' : id === 'debts' ? 'order-4' : ''}
             type="button"
             variant={id === reportView ? 'soft' : 'ghost'}
             aria-pressed={id === reportView}
@@ -157,6 +166,16 @@ export function DebtsReportClient({
             {label}
           </Button>
         ))}
+        {costsPath && (
+          <>
+            <a className="order-1" href={costsPath + '?month=' + month}>
+              {panelCopy.profit}
+            </a>
+            <a className="order-3" href={costsPath + '?month=' + month + '&view=doctorProfit'}>
+              {panelCopy.split}
+            </a>
+          </>
+        )}
       </nav>
       {reportView !== 'debts' && <BoardCards cards={summaryCards} />}
       {reportView === 'summary' && (
@@ -202,9 +221,7 @@ export function DebtsReportClient({
                 <tbody className="divide-y divide-line">
                   {summary.byMethod.map((row) => (
                     <tr key={row.method}>
-                      <td className="px-4 py-3">
-                        {PAYMENT_METHOD_LABELS[row.method] ?? row.method}
-                      </td>
+                      <td className="px-4 py-3">{methodLabels[row.method] ?? row.method}</td>
                       <td className="px-4 py-3">{formatNumber(row.count)}</td>
                       <td className="px-4 py-3 text-end font-bold">{formatMoney(row.amount)}</td>
                     </tr>
@@ -295,12 +312,14 @@ export function DebtsReportClient({
                       <td className="px-4 py-4">
                         <span className="inline-flex items-center gap-1 rounded-full bg-surface-2 px-2 py-1 text-xs font-semibold text-ink-2">
                           <span className="size-1.5 rounded-full bg-danger"></span>{' '}
-                          {row.daysOverdue > 0 ? `${row.daysOverdue} روز گذشته` : 'در انتظار'}
+                          {row.daysOverdue > 0
+                            ? formatNumber(row.daysOverdue) + ' ' + panelCopy.daysPast
+                            : panelCopy.pending}
                         </span>
                       </td>
                       <td className="px-4 py-4 text-ink-2">{row.lastFollowerName ?? '—'}</td>
                       <td className="px-4 py-4 text-ink-2 text-xs">
-                        {row.lastFollowUp ? 'پیگیری شده' : '—'}
+                        {row.lastFollowUp ? panelCopy.followedLabel : '—'}
                       </td>
                       <td className="px-4 py-4 text-ink-2 text-xs">
                         {row.lastActionResult ?? '—'}
@@ -308,7 +327,7 @@ export function DebtsReportClient({
                       <td className="px-4 py-4">
                         <span className="rounded-full bg-warn-bg px-2 py-1 text-xs font-semibold text-warn">
                           {row.nextContactAt
-                            ? new Date(row.nextContactAt).toLocaleDateString('fa-IR')
+                            ? formatDate(dateToLocalDate(new Date(row.nextContactAt)), 'short')
                             : '—'}
                         </span>
                       </td>

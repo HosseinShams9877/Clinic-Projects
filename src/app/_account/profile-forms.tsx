@@ -24,6 +24,7 @@
 
 'use client'
 
+import { ui as panelCopy } from '@/app/_panel-view/catalog'
 import { useState, useTransition } from 'react'
 import type { FormEvent } from 'react'
 
@@ -33,11 +34,7 @@ import { Field, TextInput } from '@/core/components/form'
 import { CUSTOMER_PANEL } from '@/modules/customers'
 import { formatPhone } from '@/core/localization'
 
-import {
-  recordOwnConsentAction,
-  updateOwnProfileAction,
-  type PanelActionResult,
-} from './actions'
+import { recordOwnConsentAction, updateOwnProfileAction, type PanelActionResult } from './actions'
 
 /* ── The profile's own facts ─────────────────────────────────────────────────── */
 
@@ -48,6 +45,7 @@ export interface OwnProfileFormProps {
   /** Shown as a fact, never offered as a field. */
   readonly mobile: string
   readonly birthDate: string | null
+  readonly email?: string | null
   readonly residenceArea: string | null
 }
 
@@ -65,6 +63,7 @@ export function OwnProfileForm(props: OwnProfileFormProps) {
         firstName: formField(form, 'firstName'),
         lastName: formField(form, 'lastName'),
         birthDate: birthDate === '' ? null : birthDate,
+        email: formField(form, 'email'),
         residenceArea: formField(form, 'residenceArea'),
       })
       setMessage(outcome.ok ? CUSTOMER_PANEL.profile.saved : outcome.message)
@@ -78,9 +77,23 @@ export function OwnProfileForm(props: OwnProfileFormProps) {
           <TextInput name="firstName" defaultValue={props.firstName} autoComplete="given-name" />
         </Field>
         <Field label={CUSTOMER_PANEL.profile.fields.lastName} className="flex-1">
-          <TextInput name="lastName" defaultValue={props.lastName ?? ''} autoComplete="family-name" />
+          <TextInput
+            name="lastName"
+            defaultValue={props.lastName ?? ''}
+            autoComplete="family-name"
+          />
         </Field>
       </div>
+      <Field label={panelCopy.emailLabel}>
+        <TextInput
+          type="email"
+          dir="ltr"
+          name="email"
+          maxLength={254}
+          autoComplete="email"
+          defaultValue={props.email ?? ''}
+        />
+      </Field>
       <Field label={CUSTOMER_PANEL.profile.fields.mobile} hint={CUSTOMER_PANEL.profile.mobileNote}>
         <TextInput name="mobile" value={formatPhone(props.mobile)} readOnly aria-readonly="true" />
       </Field>
@@ -144,7 +157,11 @@ export function OwnConsentForm(props: OwnConsentFormProps) {
           label={CUSTOMER_PANEL.profile.consent.whatsApp}
           checked={props.whatsApp}
         />
-        <ConsentOption name="phone" label={CUSTOMER_PANEL.profile.consent.phone} checked={props.phone} />
+        <ConsentOption
+          name="phone"
+          label={CUSTOMER_PANEL.profile.consent.phone}
+          checked={props.phone}
+        />
         <ConsentOption
           name="beforeAfter"
           label={CUSTOMER_PANEL.profile.consent.beforeAfter}

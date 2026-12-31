@@ -1,11 +1,17 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import './panel-view.css'
 import { SidebarNav } from './SidebarNav'
-import { usePathname } from 'next/navigation'
+import { usePathname, useSearchParams } from 'next/navigation'
 
 import { Icon } from '@/core/components/icons'
-import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from '@/core/components/popover'
+import {
+  PopoverContent,
+  PopoverPortal,
+  PopoverRoot,
+  PopoverTrigger,
+} from '@/core/components/popover'
 import { cx } from '@/core/lib'
 
 import { NAV_LABELS, SHELL_ARIA } from '@/app/catalog'
@@ -31,8 +37,27 @@ export interface PanelChromeProps {
   readonly children: React.ReactNode
 }
 
-export function PanelChrome({ panel, panelName, clinicName, nav, roleLabel, dateLabel, notifications, unreadCount, notificationsHref, children }: PanelChromeProps) {
-  const pathname = usePathname()
+export function PanelChrome({
+  panel,
+  panelName,
+  clinicName,
+  nav,
+  roleLabel,
+  dateLabel,
+  notifications,
+  unreadCount,
+  notificationsHref,
+  children,
+}: PanelChromeProps) {
+  const path = usePathname()
+  const params = useSearchParams()
+  const view = params.get('view')
+  const pathname =
+    path.endsWith('/cms') && view && view !== 'dashboard'
+      ? path + '?view=' + view
+      : path.endsWith('/calls') && params.get('type') === 'ordinary'
+        ? path + '?type=ordinary'
+        : path
 
   const [openOnPath, setOpenOnPath] = useState<string | null>(null)
   const drawerOpen = openOnPath === pathname
@@ -67,11 +92,15 @@ export function PanelChrome({ panel, panelName, clinicName, nav, roleLabel, date
             <Icon name="doctor" size="card" />
           </span>
           <span className="flex min-w-0 flex-col">
-            <span className="truncate text-lg font-bold tracking-[var(--ls-heading)] text-ink">{clinicName}</span>
-            <span className="truncate text-xs [color:color-mix(in_srgb,var(--ink),transparent_30%)]">{panelName}</span>
+            <span className="truncate text-lg font-bold tracking-[var(--ls-heading)] text-ink">
+              {clinicName}
+            </span>
+            <span className="truncate text-xs [color:color-mix(in_srgb,var(--ink),transparent_30%)]">
+              {panelName}
+            </span>
           </span>
         </div>
-        
+
         <SidebarNav nav={nav} pathname={pathname} home={home} />
 
         <form action={signOut} className="mt-auto px-3 pb-5">
@@ -152,7 +181,12 @@ export function PanelChrome({ panel, panelName, clinicName, nav, roleLabel, date
               <Icon name="message" size="nav" />
             </button>
 
-            <NotificationBell panel={panel} items={notifications} unreadCount={unreadCount} allHref={notificationsHref} />
+            <NotificationBell
+              panel={panel}
+              items={notifications}
+              unreadCount={unreadCount}
+              allHref={notificationsHref}
+            />
 
             {roleLabel === null ? null : (
               <PopoverRoot>
@@ -168,7 +202,9 @@ export function PanelChrome({ panel, panelName, clinicName, nav, roleLabel, date
                     <span className="grid size-[26px] shrink-0 place-items-center rounded-pill bg-brand-50 text-brand">
                       <Icon name="customer" size="compact" />
                     </span>
-                    <span className="whitespace-nowrap text-sm font-semibold max-panel:hidden">{roleLabel}</span>
+                    <span className="whitespace-nowrap text-sm font-semibold max-panel:hidden">
+                      {roleLabel}
+                    </span>
                     <Icon name="chevronDown" size="compact" />
                   </button>
                 </PopoverTrigger>
@@ -199,7 +235,11 @@ export function PanelChrome({ panel, panelName, clinicName, nav, roleLabel, date
             )}
           </div>
         </header>
-        <main className="flex-[1_1_auto] p-[var(--content-pad)] max-panel:p-[var(--content-pad-sm)]">
+        <main
+          data-page={path.split('/').at(-1)}
+          data-panel={panel}
+          className="panel-content min-w-0 flex-[1_1_auto] p-[var(--content-pad)] max-panel:p-[var(--content-pad-sm)]"
+        >
           {children}
         </main>
       </div>

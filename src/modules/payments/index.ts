@@ -29,7 +29,7 @@ export { cachedCustomerBalance, recomputeCustomerTotals } from './lib/cache'
 export { assertDiscountAllowed } from './lib/discount'
 
 // 👇 این خط تغییر کرده است
-export { customerCharges, customerLedger, customerPayments, listInstallments } from './lib/queries'
+export { customerCharges, customerLedger, customerPayments, readInstallmentHistory, listInstallments } from './lib/queries'
 
 // 👇 این خط تغییر کرده است (listInstallments از اینجا حذف شده)
 export { createInstallmentPlan, type InstallmentInput } from './lib/installments'

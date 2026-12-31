@@ -38,7 +38,7 @@ export function FilterBar({ basePath, doctors, doctor, status, day }: FilterBarP
         name="doctor"
         value={doctor}
         onChange={(event) => navigate({ doctor: event.target.value })}
-        className="h-7 rounded border border-line-2 bg-surface px-1.5 py-0 text-[11px] text-ink-2 transition-colors hover:border-brand-300 focus:border-brand-300 focus:outline-none"
+        className="h-11 rounded-lg border border-line-2 bg-surface px-3 py-1 text-sm text-ink-2 transition-colors hover:border-brand-300 focus:border-brand-300 focus:outline-none"
       >
         <option value="">{APPOINTMENTS_PAGE.admin.filters.doctor}</option>
         {doctors.map((option) => (
@@ -53,7 +53,7 @@ export function FilterBar({ basePath, doctors, doctor, status, day }: FilterBarP
         name="status"
         value={status}
         onChange={(event) => navigate({ status: event.target.value })}
-        className="h-7 rounded border border-line-2 bg-surface px-1.5 py-0 text-[11px] text-ink-2 transition-colors hover:border-brand-300 focus:border-brand-300 focus:outline-none"
+        className="h-11 rounded-lg border border-line-2 bg-surface px-3 py-1 text-sm text-ink-2 transition-colors hover:border-brand-300 focus:border-brand-300 focus:outline-none"
       >
         <option value="">{APPOINTMENTS_PAGE.admin.filters.status}</option>
         {Object.keys(APPOINTMENT_STATUS_LABELS).map((value) => (

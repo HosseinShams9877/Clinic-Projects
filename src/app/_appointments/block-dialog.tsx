@@ -40,6 +40,7 @@ import { BLOCK_POPUP } from './catalog'
 import { blockHoursAction, type ActionResult, type BlockInput } from './actions'
 
 export interface BlockDialogProps {
+  readonly label?:string
   readonly panel: 'reception' | 'doctor' | 'admin'
   readonly doctorId: string
   readonly localDate: LocalDate
@@ -72,7 +73,7 @@ function BlockControl(props:BlockDialogProps) {
         className="mt-1 inline-flex w-full items-center justify-center gap-1 rounded-sm border border-dashed border-line-2 bg-surface px-2 py-1 text-[11px] text-ink-3 transition-colors hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700"
       >
         <Icon name="blocked" size="compact" />
-        {BLOCK_POPUP.trigger}
+        {props.label??BLOCK_POPUP.trigger}
       </button>
     )
   }
@@ -110,7 +111,7 @@ function BlockControl(props:BlockDialogProps) {
             <span className="grid size-8 shrink-0 place-items-center rounded-pill bg-brand-50 text-brand-700">
               <Icon name="blocked" size="card" />
             </span>
-            {BLOCK_POPUP.title}
+            {props.label??BLOCK_POPUP.title}
           </h2>
           <Button
             size="icon"

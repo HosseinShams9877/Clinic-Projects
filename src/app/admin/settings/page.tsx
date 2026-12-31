@@ -60,13 +60,13 @@ export default async function SettingsPage({
   )
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex min-w-0 flex-col gap-4">
       <div className="flex flex-col gap-1">
         <h1 className="text-2xl font-bold text-ink">{SETTINGS_FIELDS.title}</h1>
         <p className="text-sm text-ink-2">{SETTINGS_FIELDS.lead}</p>
       </div>
 
-      <nav className="flex items-center gap-2 max-panel:flex-nowrap max-panel:overflow-x-auto panel:flex-wrap">
+      <nav className="v26-tabs">
         {SETTINGS_TABS.map((each) => {
           const active = each === tab
           return (

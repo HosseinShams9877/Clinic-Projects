@@ -43,6 +43,7 @@
  * scoped by a context a page assembled.
  */
 
+import { ui as panelCopy } from '@/app/_panel-view/catalog'
 import type { Metadata } from 'next'
 import { Prisma } from '@prisma/client'
 
@@ -77,11 +78,7 @@ import { requireFeature } from '@/app/_shell/feature-session'
 import { AudienceGroupsCard, type GroupCard } from './_components/AudienceGroupsCard'
 import { CampaignsKpi } from './_components/CampaignsKpi'
 import { CampaignsTable, type CampaignRowView } from './_components/CampaignsTable'
-import {
-  CampaignWorkspace,
-  type GroupOption,
-  type TypeCard,
-} from './_components/CampaignWorkspace'
+import { CampaignWorkspace, type GroupOption, type TypeCard } from './_components/CampaignWorkspace'
 import { NewCampaignButton } from './_components/NewCampaignButton'
 import { DeliveryOperations } from './_components/DeliveryOperations'
 import { StatusChips, type StatusChip } from './_components/StatusChips'
@@ -96,7 +93,6 @@ export const metadata: Metadata = { title: CAMPAIGNS_PAGE.title }
 export const dynamic = 'force-dynamic'
 
 /** The page's own route, as the chips, the pagination and the wizard's close link to. */
-
 
 /** The three search params the page reads, as the framework hands them. */
 const STATE_PARAM = 'state'
@@ -156,7 +152,7 @@ export default async function AdminCampaignsPage({
   readonly searchParams: PageSearchParams
 }) {
   const session = await requireFeature('campaigns')
-  const BASE_PATH=session.basePath
+  const BASE_PATH = session.basePath
   const ctx = session.permissions
   const params = await searchParams
   const state = asString(params[STATE_PARAM])
@@ -168,7 +164,11 @@ export default async function AdminCampaignsPage({
   )
   const { campaigns, results } = await runInTenantReadScope(ctx, prisma(), async (tx) => {
     const campaigns = await listCampaigns(tx, ctx.tenantId)
-    const results = await campaignResultsForList(tx, ctx.tenantId, campaigns.map((campaign) => campaign.id))
+    const results = await campaignResultsForList(
+      tx,
+      ctx.tenantId,
+      campaigns.map((campaign) => campaign.id),
+    )
     return { campaigns, results } as const
   })
 
@@ -204,7 +204,8 @@ export default async function AdminCampaignsPage({
     }
   })
 
-  const visible = state === '' ? rows : rows.filter((row) => row.status === state)
+  const q = asString(params.q).trim()
+  const visible = rows.filter((r) => (!state || r.status === state) && r.name.includes(q))
   const { slice, totalPages } = paginate(visible, page)
 
   /** The chips' six statuses, each the count of rows the state holds. */
@@ -219,6 +220,7 @@ export default async function AdminCampaignsPage({
   /** The href for a state, which is the page's own other params and the state. */
   const stateHrefFor = (next: string | null): string => {
     const sp = new URLSearchParams()
+    if (q) sp.set('q', q)
     if (next !== null) sp.set(STATE_PARAM, next)
     return sp.toString() === '' ? BASE_PATH : `${BASE_PATH}?${sp.toString()}`
   }
@@ -226,6 +228,7 @@ export default async function AdminCampaignsPage({
   /** The href for a page, which keeps the state the chips chose. */
   const pageHrefFor = (next: number): string => {
     const sp = new URLSearchParams()
+    if (q) sp.set('q', q)
     if (state !== '') sp.set(STATE_PARAM, state)
     if (next > 1) sp.set('page', String(next))
     return sp.toString() === '' ? BASE_PATH : `${BASE_PATH}?${sp.toString()}`
@@ -234,6 +237,7 @@ export default async function AdminCampaignsPage({
   /** The href that opens the wizard, which keeps the state and the page beneath it. */
   const newHref = (() => {
     const sp = new URLSearchParams()
+    if (q) sp.set('q', q)
     sp.set(NEW_PARAM, '1')
     if (state !== '') sp.set(STATE_PARAM, state)
     if (page > 1) sp.set('page', String(page))
@@ -298,8 +302,7 @@ export default async function AdminCampaignsPage({
    * mount read the fresh param. The `presetType` is part of the key because two
    * pushes that differ only in their type must also produce a fresh mount.
    */
-  const workspaceKey =
-    params[NEW_PARAM] !== undefined ? `open-${presetType}` : 'closed'
+  const workspaceKey = params[NEW_PARAM] !== undefined ? `open-${presetType}` : 'closed'
 
   return (
     <div className="flex flex-col gap-6">
@@ -312,6 +315,9 @@ export default async function AdminCampaignsPage({
             )} ${ADMIN_CAMPAIGNS.subVisits}`}
           </p>
         </div>
+        <a className="v26-secondary" href="#groups">
+          {panelCopy.campaignGroups}
+        </a>
         <NewCampaignButton href={newHref} />
       </div>
 
@@ -337,17 +343,18 @@ export default async function AdminCampaignsPage({
         closeHref={closeHref}
       />
 
-      {delivery === null ? (
-        <section className="rounded-lg border border-line bg-surface p-4">
-          <h2 className="font-bold text-ink">{CAMPAIGN_DELIVERY.title}</h2>
-          <p role="status" className="mt-1 text-sm text-ink-2">{CAMPAIGN_DELIVERY.unavailable}</p>
-        </section>
-      ) : (
-        <DeliveryOperations overview={delivery} />
-      )}
-
       <section className="flex flex-col rounded-lg border border-line bg-surface">
-        <div className="flex flex-col gap-3 border-b border-line px-4 py-3 panel:flex-row panel:items-center panel:justify-between">
+        <div className="grid gap-3 p-3">
+          <form method="get" className="flex gap-2">
+            {state && <input name={STATE_PARAM} type="hidden" value={state} />}
+            <input
+              className="v26-control flex-1"
+              name="q"
+              defaultValue={q}
+              placeholder={panelCopy.campaignSearch}
+            />
+            <button className="v26-secondary">{panelCopy.search}</button>
+          </form>
           <h2 className="flex items-center gap-2 text-base font-bold text-ink">
             {ADMIN_CAMPAIGNS.resultsTitle}
             <span className="rounded-pill bg-brand-50 px-3 py-[4px] text-xs font-semibold text-brand-700 tabular-nums">
@@ -378,7 +385,20 @@ export default async function AdminCampaignsPage({
         </div>
       </section>
 
-      <AudienceGroupsCard groups={groupCards} />
+      {delivery === null ? (
+        <section className="rounded-lg border border-line bg-surface p-4">
+          <h2 className="font-bold text-ink">{CAMPAIGN_DELIVERY.title}</h2>
+          <p role="status" className="mt-1 text-sm text-ink-2">
+            {CAMPAIGN_DELIVERY.unavailable}
+          </p>
+        </section>
+      ) : (
+        <DeliveryOperations overview={delivery} />
+      )}
+
+      <section id="groups">
+        <AudienceGroupsCard groups={groupCards} />
+      </section>
     </div>
   )
 }

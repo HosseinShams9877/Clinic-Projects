@@ -1,11 +1,13 @@
 'use client'
 
+import { ui as panelCopy } from '@/app/_panel-view/catalog'
 import { Button } from '@/core/components/button'
 import { Icon, type IconName } from '@/core/components/icons'
 import { cx } from '@/core/lib'
 import { formatNumber } from '@/core/localization'
 import { amountValue, numberValue } from './presentation-format'
 import { copy, design, ledgerText as t } from './catalog'
+import { ui } from '../_panel-view/catalog'
 import { board } from '@/app/_operation-views/catalog'
 
 export const statIcons: readonly IconName[] = ['reports', 'clock', 'alert', 'payment']
@@ -42,7 +44,7 @@ export function BoardExport({
       onClick={download}
       disabled={values.length <= 1}
     >
-      {copy.exportCsv}
+      {ui.export}
     </Button>
   )
 }
@@ -50,6 +52,7 @@ export function BoardCards({
   cards,
 }: {
   cards: {
+    hint?: string
     title: string
     value: string
     icon?: IconName
@@ -65,9 +68,10 @@ export function BoardCards({
     brand: 'bg-brand-50 text-brand-700',
   }
   return (
-    <div className="grid grid-cols-2 gap-3 panel:grid-cols-[repeat(auto-fit,minmax(10rem,1fr))]">
+    <div className="v26-cards">
       {cards.map((card, index) => (
         <div
+          data-tone={card.tone ?? 'brand'}
           key={card.title}
           className="flex min-w-0 flex-wrap items-start gap-3 rounded-xl border border-line-2 bg-surface p-3.5 shadow-sm sm:flex-nowrap"
         >
@@ -82,8 +86,16 @@ export function BoardCards({
           <div className="min-w-0">
             <span className="text-xs font-semibold text-ink-3">{card.title}</span>
             <strong className="mt-1 block break-words text-base font-bold tabular-nums text-ink sm:text-lg">
-              {card.money ? amountValue(card.value) : numberValue(card.value)}
+              {card.money ? (
+                <>
+                  {amountValue(card.value).replace(/\s*تومان$/, '')}{' '}
+                  <small className="text-xs font-normal text-ink-3">{panelCopy.unit}</small>
+                </>
+              ) : (
+                numberValue(card.value)
+              )}
             </strong>
+            {card.hint && <small className="text-ink-3">{card.hint}</small>}
           </div>
         </div>
       ))}
@@ -148,9 +160,9 @@ export function BoardPagination({
             {board.amountDue} <strong className="text-ink">{amountValue(balance)}</strong>
           </span>
         )}
-        {design.resultCount} {formatNumber(total)}
+        {formatNumber(total)} {balance !== undefined ? ui.records : design.resultCount}
       </span>
-      {count > 1 && (
+      {(count > 1 || balance !== undefined) && (
         <div className="flex items-center gap-2">
           <Button
             type="button"
@@ -162,7 +174,7 @@ export function BoardPagination({
             onClick={() => onPage(page - 1)}
           />
           <span>
-            {formatNumber(page + 1)} {design.pageOf} {formatNumber(count)}
+            <b className="v26-current">{formatNumber(page + 1)}</b>
           </span>
           <Button
             type="button"

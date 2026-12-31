@@ -98,7 +98,9 @@ vi.mock('next/headers', () => ({
 vi.mock('next/server', () => ({ connection: async () => undefined }))
 
 vi.mock('next/navigation', () => ({
-  notFound: () => { throw new Error('not found') },
+  notFound: () => {
+    throw new Error('not found')
+  },
   redirect: (path: string) => {
     redirectRef.path = path
     throw new Error(`redirected:${path}`)
@@ -156,7 +158,10 @@ beforeEach(async () => {
 async function seedSession(args: {
   readonly role: Role
   readonly token: string
-  readonly overrides?: { readonly granted: readonly Permission[]; readonly revoked: readonly Permission[] }
+  readonly overrides?: {
+    readonly granted: readonly Permission[]
+    readonly revoked: readonly Permission[]
+  }
   readonly expiresAt?: Date
 }): Promise<void> {
   await unscoped.user.create({
@@ -197,7 +202,10 @@ async function seedSession(args: {
 /** A permission context the case chooses, so navigation and `can` see what the case means. */
 function contextFor(
   role: Role,
-  overrides: { readonly granted: readonly Permission[]; readonly revoked: readonly Permission[] } = {
+  overrides: {
+    readonly granted: readonly Permission[]
+    readonly revoked: readonly Permission[]
+  } = {
     granted: [],
     revoked: [],
   },
@@ -218,8 +226,8 @@ function hrefsOf(items: readonly NavItem[]): readonly string[] {
   )
 }
 
-describe("resolveStaffPanel — the door reads the role, and not the permissions", () => {
-  it("resolves a manager under admin and builds the context the navigation reads", async () => {
+describe('resolveStaffPanel — the door reads the role, and not the permissions', () => {
+  it('resolves a manager under admin and builds the context the navigation reads', async () => {
     await seedSession({ role: Role.Manager, token: MANAGER_TOKEN })
 
     const session = await resolveStaffPanel('admin')
@@ -276,7 +284,7 @@ describe("resolveStaffPanel — the door reads the role, and not the permissions
     expect(can(session.permissions, Permission.ViewAllSchedules)).toBe(true)
   })
 
-  it("redirects to the staff login when the request carries no session it can use", async () => {
+  it('redirects to the staff login when the request carries no session it can use', async () => {
     // No cookie at all — the desk's shared machine, closed tab, any reason.
     cookieRef.token = null
     await expect(requireStaffPanel('admin')).rejects.toThrow('redirected:/login')
@@ -300,10 +308,11 @@ describe("resolveStaffPanel — the door reads the role, and not the permissions
 })
 
 describe("staffNavigation — the routes a person's permissions admit", () => {
-  it("offers a doctor their own schedule, consumption, customers and cycles without accounting", async () => {
+  it('offers a doctor their own schedule, consumption, customers and cycles without accounting', async () => {
     const nav = staffNavigation('doctor', contextFor(Role.Doctor))
     expect(hrefsOf(nav)).toEqual([
       '/doctor',
+      '/doctor/appointments',
       '/doctor/customers',
       '/doctor/cycles',
       '/doctor/operations/inventory',
@@ -316,16 +325,13 @@ describe("staffNavigation — the routes a person's permissions admit", () => {
     expect(nav.some((item) => item.children !== undefined)).toBe(false)
   })
 
-  it("keeps the un-gated home and reports on an admin navigation that offers the doctor nothing else", async () => {
+  it('keeps the un-gated home and reports on an admin navigation that offers the doctor nothing else', async () => {
     // The doctor's own panel aside: through the admin navigation the doctor sees
     // only the two items that carry no permission — home and /admin/reports.
     // Everything else the admin shell names gates on a permission the doctor's
     // column lacks, which is the route level's answering of the same question.
     const nav = staffNavigation('admin', contextFor(Role.Doctor))
-    expect(hrefsOf(nav)).toEqual([
-      '/admin',
-      '/admin/reports',
-    ])
+    expect(hrefsOf(nav)).toEqual(['/admin', '/admin/reports'])
   })
 
   it("admits a doctor's granted view_debts to the accounting group, and only there", async () => {
@@ -335,6 +341,7 @@ describe("staffNavigation — the routes a person's permissions admit", () => {
     const nav = staffNavigation('doctor', ctx)
     expect(hrefsOf(nav)).toEqual([
       '/doctor',
+      '/doctor/appointments',
       '/doctor/customers',
       '/doctor/cycles',
       '/doctor/installments',
@@ -369,16 +376,25 @@ describe("staffNavigation — the routes a person's permissions admit", () => {
     expect(hrefsOf(nav)).toEqual([
       '/reception/desk',
       '/reception/appointments',
-      '/reception/customers',
       '/reception/cycles',
+      '/reception/operations/calls',
+      '/reception/operations/calls?type=ordinary',
+      '/reception/leads',
+      '/reception/customers',
+      '/reception/operations/attendance',
       '/reception/installments',
       '/reception/debts',
       '/reception/financial-reports',
-      '/reception/leads',
-      '/reception/operations/calls',
-      '/reception/operations/attendance',
       '/reception/operations/disruptions',
       '/reception/operations/cms',
+      '/reception/operations/cms?view=pages',
+      '/reception/operations/cms?view=articles',
+      '/reception/operations/cms?view=services',
+      '/reception/operations/cms?view=doctors',
+      '/reception/operations/cms?view=portfolio',
+      '/reception/operations/cms?view=media',
+      '/reception/operations/cms?view=feedback',
+      '/reception/operations/cms?view=settings',
     ])
     expect(hrefsOf(nav)).not.toContain('/reception/campaigns')
 
@@ -392,63 +408,96 @@ describe("staffNavigation — the routes a person's permissions admit", () => {
       '/admin/appointments',
       '/admin/customers',
       '/admin/cycles',
+      '/admin/operations/calls',
+      '/admin/operations/calls?type=ordinary',
+      '/admin/operations/disruptions',
       '/admin/installments',
       '/admin/debts',
       '/admin/operations/payables',
       '/admin/operations/expenses',
       '/admin/financial-reports',
       '/admin/leads',
-      '/admin/operations/calls',
       '/admin/reports',
-      '/admin/operations/disruptions',
     ])
   })
 
   it("offers a manager the admin navigation whole, which is the column's locked shape", async () => {
     const nav = staffNavigation('admin', contextFor(Role.Manager))
-    expect(nav).toHaveLength(10)
-    expect(nav.filter(item => item.children)).toHaveLength(5)
-    expect(nav.find(item => item.icon === 'invoice')?.children?.map(item => item.href)).toEqual([
-      '/admin/installments', '/admin/debts', '/admin/operations/payables',
-      '/admin/operations/expenses', '/admin/financial-reports',
-    ])
+    expect(nav).toHaveLength(15)
+    expect(nav.filter((item) => item.children)).toHaveLength(5)
+    expect(nav.find((item) => item.icon === 'invoice')?.children?.map((item) => item.href)).toEqual(
+      [
+        '/admin/installments',
+        '/admin/debts',
+        '/admin/operations/payables',
+        '/admin/operations/expenses',
+        '/admin/financial-reports',
+      ],
+    )
     expect(hrefsOf(nav)).toEqual([
       '/admin',
       '/admin/appointments',
       '/admin/customers',
       '/admin/cycles',
-      '/admin/installments',
-      '/admin/debts',
-      '/admin/operations/payables',
-      '/admin/operations/expenses',
-      '/admin/financial-reports',
-      '/admin/leads',
       '/admin/operations/calls',
+      '/admin/operations/calls?type=ordinary',
       '/admin/campaigns',
+      '/admin/services',
       '/admin/operations/inventory',
       '/admin/operations/suppliers',
       '/admin/operations/resources',
       '/admin/staff',
       '/admin/operations/attendance',
-      '/admin/reports',
-      '/admin/services',
-      '/admin/operations/disruptions',
-      '/admin/operations/cms',
       '/admin/settings',
+      '/admin/operations/disruptions',
+      '/admin/installments',
+      '/admin/debts',
+      '/admin/operations/payables',
+      '/admin/operations/expenses',
+      '/admin/financial-reports',
+      '/admin/operations/cms',
+      '/admin/operations/cms?view=pages',
+      '/admin/operations/cms?view=articles',
+      '/admin/operations/cms?view=services',
+      '/admin/operations/cms?view=doctors',
+      '/admin/operations/cms?view=portfolio',
+      '/admin/operations/cms?view=media',
+      '/admin/operations/cms?view=feedback',
+      '/admin/operations/cms?view=settings',
+      '/admin/leads',
+      '/admin/reports',
     ])
     // The navigation is pure: it builds a fresh array per call, so filtering for
     // one reader cannot leak into another.
-    expect(staffNavigation('doctor', contextFor(Role.Doctor))).toHaveLength(4)
+    expect(staffNavigation('doctor', contextFor(Role.Doctor))).toHaveLength(5)
   })
 })
 
-it('maps delegated pages to the real panel and hides revoked operations',()=>{
- const grants=[Permission.ManageServices,Permission.ManageUsers,Permission.ManageClinicSettings,Permission.ManageCampaigns,Permission.ManageLeads,Permission.ViewAllSchedules,Permission.ViewDebts]
- const ctx=contextFor(Role.Doctor,{granted:grants,revoked:[]})
- const paths=hrefsOf(staffNavigation('doctor',ctx,['payables']))
- for(const key of ['services','staff','settings','campaigns','leads','appointments','operations/expenses','operations/resources'])expect(paths).toContain('/doctor/'+key)
- expect(paths).not.toContain('/doctor/operations/payables')
- expect(paths.some(p=>p.startsWith('/admin'))).toBe(false)
+it('maps delegated pages to the real panel and hides revoked operations', () => {
+  const grants = [
+    Permission.ManageServices,
+    Permission.ManageUsers,
+    Permission.ManageClinicSettings,
+    Permission.ManageCampaigns,
+    Permission.ManageLeads,
+    Permission.ViewAllSchedules,
+    Permission.ViewDebts,
+  ]
+  const ctx = contextFor(Role.Doctor, { granted: grants, revoked: [] })
+  const paths = hrefsOf(staffNavigation('doctor', ctx, ['payables']))
+  for (const key of [
+    'services',
+    'staff',
+    'settings',
+    'campaigns',
+    'leads',
+    'appointments',
+    'operations/expenses',
+    'operations/resources',
+  ])
+    expect(paths).toContain('/doctor/' + key)
+  expect(paths).not.toContain('/doctor/operations/payables')
+  expect(paths.some((p) => p.startsWith('/admin'))).toBe(false)
 })
 describe('the panel the navigation and the resolver agree on', () => {
   it("answers a door's own navigation for the role that opened it, and no other", async () => {
@@ -478,7 +527,10 @@ describe('optional license at the staff request boundary', () => {
     const payload = `v1.${term}`
     const signature = sign(null, Buffer.from(payload), privateKey).toString('base64url')
     vi.stubEnv('CLINIC_LICENSE', `${payload}.${signature}`)
-    vi.stubEnv('CLINIC_LICENSE_PUBLIC_KEY', publicKey.export({ type: 'spki', format: 'der' }).toString('base64url'))
+    vi.stubEnv(
+      'CLINIC_LICENSE_PUBLIC_KEY',
+      publicKey.export({ type: 'spki', format: 'der' }).toString('base64url'),
+    )
   }
 
   it('keeps authentication and tenant resolution in place and reopens the same session after renewal', async () => {
@@ -502,11 +554,17 @@ describe('optional license at the staff request boundary', () => {
     await seedSession({ role: Role.Doctor, token: DOCTOR_TOKEN })
     installLicense('2026-10-06T10:00:00Z')
 
-    await expect(quickSearchCustomersAction('doctor', 'search')).rejects.toMatchObject({ status: 'expired' })
-    await expect(approveAppointmentAction('appointment')).rejects.toMatchObject({ status: 'expired' })
+    await expect(quickSearchCustomersAction('doctor', 'search')).rejects.toMatchObject({
+      status: 'expired',
+    })
+    await expect(approveAppointmentAction('appointment')).rejects.toMatchObject({
+      status: 'expired',
+    })
 
     vi.stubEnv('CLINIC_LICENSE', 'invalid')
-    await expect(quickSearchCustomersAction('doctor', 'search')).rejects.toMatchObject({ status: 'invalid' })
+    await expect(quickSearchCustomersAction('doctor', 'search')).rejects.toMatchObject({
+      status: 'invalid',
+    })
     await expect(LicensePage()).resolves.toMatchObject({ type: 'main' })
   })
 
