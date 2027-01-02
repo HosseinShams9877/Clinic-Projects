@@ -83,7 +83,9 @@ export async function campaignResultsForList(
     counts.set(row.status, row._count._all)
     byCampaign.set(row.campaignId, counts)
   }
-  const appointmentsByCampaign = new Map(appointments.map((row) => [row.campaignId, row._count._all]))
+  const appointmentsByCampaign = new Map(
+    appointments.map((row) => [row.campaignId, row._count._all]),
+  )
 
   return campaignIds.map((campaignId) => {
     const counts = byCampaign.get(campaignId)
@@ -143,6 +145,9 @@ const CAMPAIGN_SELECT = {
   scheduleKind: true,
   scheduledAt: true,
   scheduledTime: true,
+  oncePerRecipient: true,
+  repeatDays: true,
+  endDate: true,
   dailyCap: true,
   status: true,
   sentCount: true,
@@ -168,6 +173,9 @@ function asRow(row: {
   readonly scheduleKind: string
   readonly scheduledAt: Date | null
   readonly scheduledTime: string | null
+  readonly oncePerRecipient?: boolean
+  readonly repeatDays?: number | null
+  readonly endDate?: string | null
   readonly dailyCap: number | null
   readonly status: string
   readonly sentCount: number
@@ -191,6 +199,9 @@ function asRow(row: {
     scheduleKind: row.scheduleKind as never,
     scheduledAt: row.scheduledAt,
     scheduledTime: row.scheduledTime,
+    oncePerRecipient: row.oncePerRecipient,
+    repeatDays: row.repeatDays,
+    endDate: row.endDate,
     dailyCap: row.dailyCap,
     status: row.status as never,
     sentCount: row.sentCount,

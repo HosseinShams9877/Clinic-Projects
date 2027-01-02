@@ -1,3 +1,4 @@
+import { dueForPlan } from './session-plan'
 /**
  * Creating a cycle and advancing it — `03-data-model.md` §2.4.1 rules 1–3.
  *
@@ -114,11 +115,11 @@ export async function recordCompletedSession(args: {
   readonly facts: CompletedSessionFacts
   readonly now: Date
 }): Promise<CycleRow> {
-  const service = await loadCycleService(args)
   const offset = await readUtcOffsetMinutes(args.tx, args.ctx.tenantId)
 
   const cycleId = await resolveCycleId(args)
   if (cycleId === null) {
+    const service = await loadCycleService(args)
     const created = await createCycle(args, service, offset)
     await linkSession(args, created.id)
     await recomputeCycle(args.tx, args.ctx.tenantId, created.id, offset)
@@ -251,7 +252,13 @@ async function createCycle(
   // this cycle will carry for the rest of its course.
   await args.tx.treatmentCycle.update({
     where: { id: row.id },
-    data: { nextDueDate: nextDueInstant(args.facts.scheduledAt, service.defaultIntervalDays, utcOffsetMinutes) },
+    data: {
+      nextDueDate: nextDueInstant(
+        args.facts.scheduledAt,
+        service.defaultIntervalDays,
+        utcOffsetMinutes,
+      ),
+    },
   })
 
   return row
@@ -300,7 +307,7 @@ async function recomputeCycle(
 ): Promise<void> {
   const cycle = await tx.treatmentCycle.findUnique({
     where: { id: cycleId, tenantId },
-    select: { id: true, intervalDays: true, totalSessions: true, status: true },
+    select: { id: true, sessionPlan: true, intervalDays: true, totalSessions: true, status: true },
   })
   if (cycle === null) return
 
@@ -345,7 +352,9 @@ async function recomputeCycle(
       completedSessions: sessions.length,
       currentSessionNumber: sessions.length + 1,
       lastSessionAt,
-      nextDueDate: nextDueInstant(lastSessionAt, cycle.intervalDays, utcOffsetMinutes),
+      nextDueDate:
+        dueForPlan(cycle.sessionPlan, sessions.length + 1, utcOffsetMinutes) ??
+        nextDueInstant(lastSessionAt, cycle.intervalDays, utcOffsetMinutes),
       status: finished ? CycleStatus.Completed : CycleStatus.Active,
       // A customer who attended is not on the desk's list. This is rule 5's third exit,
       // and it runs here rather than in the contact-list refresh so a completion and its

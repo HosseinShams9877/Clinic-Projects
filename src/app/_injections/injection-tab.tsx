@@ -60,6 +60,7 @@ export function InjectionTab({
     serviceName: string | null
   }>
 }) {
+  const [spot, setSpot] = useState<import('./injection-map').FacePoint | null>(null)
   const [selectedArea, setSelectedArea] = useState<InjectionArea | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
 
@@ -86,8 +87,17 @@ export function InjectionTab({
           panel={panel}
           customerId={customerId}
           defaultArea={selectedArea}
+          spot={spot}
+          session={session}
+          material={material}
           open={dialogOpen}
-          onOpenChange={setDialogOpen}
+          onOpenChange={(open) => {
+            setDialogOpen(open)
+            if (!open) {
+              setSpot(null)
+              setSelectedArea(null)
+            }
+          }}
           appointments={appointments} // 👈 پاس دادن لیست نوبت‌ها به دیالوگ
         />
       </header>
@@ -138,7 +148,8 @@ export function InjectionTab({
       {view === 'map' ? (
         <InjectionMap
           rows={filtered}
-          onAreaClick={(area) => {
+          onAreaClick={(area, position) => {
+            setSpot(position)
             setSelectedArea(area)
             setDialogOpen(true)
           }}

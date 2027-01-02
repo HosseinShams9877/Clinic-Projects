@@ -107,6 +107,7 @@ export interface BuilderChrome {
  * channel dropdowns render, and the wizard's own chrome copy.
  */
 export interface CampaignBuilderProps {
+  readonly templates?: { channel: string; text: string }[]
   readonly groups: readonly { readonly id: string; readonly name: string }[]
   readonly typeOptions: readonly OptionList[]
   readonly channelOptions: readonly OptionList[]
@@ -140,6 +141,7 @@ const STEP_COUNT = 3
  * and the assistant's own «بررسی و شروع».
  */
 export function CampaignBuilder({
+  templates = [],
   groups,
   typeOptions,
   channelOptions,
@@ -156,7 +158,11 @@ export function CampaignBuilder({
   // the text it proposed, and the builder receives the proposal the manager accepted.
   const [proposal] = useState<AssistantProposal | null>(presetProposal)
   const [groupId, setGroupId] = useState<string | null>(presetProposal?.audienceGroupId ?? null)
-  const [scheduleKind, setScheduleKind] = useState<string>(presetProposal?.scheduleKind ?? 'ONE_TIME')
+  const [body, setBody] = useState(proposal?.messageText ?? '')
+  const [endDate, setEndDate] = useState(proposal?.endDate ?? '')
+  const [scheduleKind, setScheduleKind] = useState<string>(
+    presetProposal?.scheduleKind ?? 'ONE_TIME',
+  )
   const [type, setType] = useState<string>(presetType ?? presetProposal?.type ?? 'OCCASION')
   const [channel, setChannel] = useState<string>(presetProposal?.channel ?? 'SMS')
   const [localDate, setLocalDate] = useState<string>(
@@ -174,6 +180,7 @@ export function CampaignBuilder({
     event.preventDefault()
     const form = event.currentTarget
     const input: CampaignFormInput = {
+      draftId: proposal?.draftId,
       name: asFormString(form, 'name'),
       type: asFormString(form, 'type'),
       channel: asFormString(form, 'channel'),
@@ -183,6 +190,9 @@ export function CampaignBuilder({
       localDate,
       localTime: asFormString(form, 'localTime'),
       isRecurring: checked(form, 'isRecurring'),
+      oncePerRecipient: checked(form, 'oncePerRecipient'),
+      repeatDays: asFormString(form, 'repeatDays'),
+      endDate,
       dailyCap: asFormString(form, 'dailyCap'),
     }
     startTransition(async () => {
@@ -213,7 +223,7 @@ export function CampaignBuilder({
               <Icon name="add" size="compact" />
             </span>
             <h2 id={titleId} className="text-lg font-bold text-brand-900">
-              {CAMPAIGNS_PAGE.builder.title}
+              {proposal?.draftId ? 'ویرایش پیش‌نویس' : CAMPAIGNS_PAGE.builder.title}
             </h2>
           </div>
           <Button
@@ -252,7 +262,10 @@ export function CampaignBuilder({
           <div className={cx('flex flex-col gap-4', step === STEP_AUDIENCE ? 'flex' : 'hidden')}>
             <div className="flex flex-col gap-4 panel:flex-row">
               <Field label={CAMPAIGNS_PAGE.builder.fields.name} required className="flex-1">
-                <TextInput name="name" defaultValue={nameFromProposal(proposal, typeOptions)} />
+                <TextInput
+                  name="name"
+                  defaultValue={proposal?.name ?? nameFromProposal(proposal, typeOptions)}
+                />
               </Field>
               <Field label={CAMPAIGNS_PAGE.builder.fields.type} className="w-full panel:w-48">
                 <Combobox
@@ -266,11 +279,7 @@ export function CampaignBuilder({
               </Field>
             </div>
 
-            <Field
-              label={CAMPAIGNS_PAGE.builder.fields.audienceGroup}
-              required
-              hint={count.hint}
-            >
+            <Field label={CAMPAIGNS_PAGE.builder.fields.audienceGroup} required hint={count.hint}>
               <Combobox
                 name="audienceGroupId"
                 value={groupId}
@@ -311,12 +320,36 @@ export function CampaignBuilder({
               </div>
             </Field>
 
+            {templates.some((t) => t.channel === channel) && (
+              <select
+                className="v26-control"
+                aria-label="قالب پیام"
+                value=""
+                onChange={(e) => {
+                  if (e.target.value) setBody(e.target.value)
+                }}
+              >
+                <option value="">استفاده از قالب پیام</option>
+                {templates
+                  .filter((t) => t.channel === channel)
+                  .map((t, i) => (
+                    <option value={t.text} key={i}>
+                      {t.text.slice(0, 65)}
+                    </option>
+                  ))}
+              </select>
+            )}
             <Field
               label={CAMPAIGNS_PAGE.builder.fields.messageText}
               required
               hint={CAMPAIGNS_PAGE.builder.hints.placeholders}
             >
-              <TextArea name="messageText" defaultValue={proposal?.messageText ?? ''} rows={4} />
+              <TextArea
+                name="messageText"
+                value={body}
+                onChange={(e) => setBody(e.currentTarget.value)}
+                rows={4}
+              />
             </Field>
           </div>
 
@@ -334,16 +367,8 @@ export function CampaignBuilder({
 
             {scheduleKind !== 'DAILY_AT' ? (
               <div className="flex flex-col gap-4 panel:flex-row">
-                <Field
-                  label={CAMPAIGNS_PAGE.builder.fields.localDate}
-                  required
-                  className="flex-1"
-                >
-                  <JalaliDatePicker
-                    name="localDate"
-                    value={localDate}
-                    onChange={setLocalDate}
-                  />
+                <Field label={CAMPAIGNS_PAGE.builder.fields.localDate} required className="flex-1">
+                  <JalaliDatePicker name="localDate" value={localDate} onChange={setLocalDate} />
                 </Field>
                 {scheduleKind === 'ONE_TIME' ? (
                   <Field label={CAMPAIGNS_PAGE.builder.fields.localTime} className="flex-1">
@@ -365,26 +390,59 @@ export function CampaignBuilder({
                   name="localTime"
                   dir="ltr"
                   inputMode="numeric"
-                  defaultValue={
-                    proposal?.scheduledTime ?? CAMPAIGNS_PAGE.builder.hints.defaultTime
-                  }
+                  defaultValue={proposal?.scheduledTime ?? CAMPAIGNS_PAGE.builder.hints.defaultTime}
                   placeholder={CAMPAIGNS_PAGE.builder.hints.defaultTime}
                 />
               </Field>
             )}
 
+            {scheduleKind === 'DAILY_AT' && (
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="شروع برنامه">
+                  <JalaliDatePicker value={localDate} onChange={setLocalDate} />
+                </Field>
+                <Field label="تکرار هر چند روز">
+                  <TextInput
+                    name="repeatDays"
+                    type="number"
+                    min={1}
+                    max={365}
+                    defaultValue={proposal?.repeatDays ?? 1}
+                  />
+                </Field>
+              </div>
+            )}
+            {scheduleKind !== 'ONE_TIME' && (
+              <Field label="پایان برنامه (اختیاری)">
+                <JalaliDatePicker value={endDate} onChange={setEndDate} />
+              </Field>
+            )}
             <Field
               label={CAMPAIGNS_PAGE.builder.fields.dailyCap}
               hint={CAMPAIGNS_PAGE.builder.hints.dailyCap}
             >
-              <TextInput name="dailyCap" inputMode="numeric" dir="ltr" />
+              <TextInput
+                name="dailyCap"
+                defaultValue={proposal?.dailyCap ?? ''}
+                inputMode="numeric"
+                dir="ltr"
+              />
             </Field>
 
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                name="oncePerRecipient"
+                defaultChecked={proposal?.oncePerRecipient}
+              />
+              فقط یک بار برای هر مخاطب در کل کمپین
+            </label>
             <label className="flex items-center gap-3 text-sm font-semibold text-ink">
               <input
                 type="checkbox"
                 name="isRecurring"
-                defaultChecked={proposal?.isRecurring ?? false}
+                checked={scheduleKind !== 'ONE_TIME'}
+                readOnly
                 className="size-4 rounded-xs border border-line-2 accent-brand"
               />
               {CAMPAIGNS_PAGE.builder.fields.isRecurring}

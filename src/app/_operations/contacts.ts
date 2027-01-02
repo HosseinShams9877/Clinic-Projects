@@ -1,3 +1,4 @@
+import { calendarInput } from '@/modules/services/lib/calendar'
 import { copy, laser } from '@/app/_operations/catalog'
 import { eligible, smsText } from '@/worker/operations'
 import { randomBytes, randomUUID } from 'node:crypto'
@@ -115,17 +116,18 @@ export async function reserve(
           overrides: { granted: [], revoked: [] },
         },
       }))
-  await reserveResource(
-    tx,
-    tenantId,
-    scope,
-    event,
-    day,
-    time,
-    service.durationMinutes,
-    booked.id,
-    ctx?.userId || d.target!,
-  )
+  if (event.resource !== calendarInput(service.bookingCalendar)?.resource)
+    await reserveResource(
+      tx,
+      tenantId,
+      scope,
+      event,
+      day,
+      time,
+      service.durationMinutes,
+      booked.id,
+      ctx?.userId || d.target!,
+    )
   return booked
 }
 export async function contacts(

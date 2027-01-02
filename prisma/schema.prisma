@@ -614,6 +614,8 @@ model InjectionRecord {
   doctor     User     @relation(fields: [doctorId], references: [id])
    appointmentId String? 
   appointment   Appointment? @relation(fields: [appointmentId], references: [id])
+  pointX    Float?
+  pointY    Float?
   area      String
   material  String
   brand     String?
@@ -688,6 +690,9 @@ model Appointment {
   rescheduledToId String?
   rescheduledTo   Appointment?  @relation("AppointmentReschedule", fields: [rescheduledToId], references: [id])
   rescheduledFrom Appointment[] @relation("AppointmentReschedule")
+  bookingException String?
+  bookingApprovedBy String?
+  serviceOutcome String?
   resultRecordedAt DateTime?
   resultNote       String?
   // The debt a completed appointment carries: the last follow-up, the next one the
@@ -871,6 +876,7 @@ model Service {
   depositAmount   BigInt @default(0)
   durationMinutes Int
 
+  bookingCalendar     String?
   defaultSessions     Int @default(1)
   defaultIntervalDays Int @default(0)
 
@@ -941,6 +947,12 @@ model TreatmentCycle {
   doctorId   String
   doctor     User     @relation(fields: [doctorId], references: [id])
 
+  advanceRial BigInt @default(0)
+  advanceRemaining BigInt @default(0)
+  advanceReceivedAt DateTime?
+  advanceReceivedBy String?
+  laserArea String?
+  sessionPlan          String?
   intervalDays         Int
   totalSessions        Int
   completedSessions    Int @default(0)
@@ -1067,6 +1079,9 @@ model Campaign {
   audienceLockedAt DateTime?
 
   isRecurring   Boolean @default(false)
+  oncePerRecipient Boolean @default(false)
+  repeatDays    Int?
+  endDate       String?
   scheduleKind  String
   scheduledAt   DateTime?
   scheduledTime String?

@@ -71,14 +71,23 @@ export interface TransitionRow {
  *
  * @throws NotFoundError — the row is outside the caller's tenant.
  */
-import {can} from '@/modules/roles-permissions'
+import { can } from '@/modules/roles-permissions'
 export async function loadTransitionRow(
   tx: TransactionClient,
   ctx: TenantContext,
   appointmentId: string,
 ): Promise<TransitionRow> {
   const row = await tx.appointment.findFirst({
-    where: { id: appointmentId, tenantId: ctx.tenantId,...(ctx.clinicId?{clinicId:ctx.clinicId}:{}),...(ctx.role==='DOCTOR'&&!can(ctx,'view_all_schedules')&&!can(ctx,'manage_appointments')?{doctorId:ctx.userId}:{}) },
+    where: {
+      id: appointmentId,
+      tenantId: ctx.tenantId,
+      ...(ctx.clinicId ? { clinicId: ctx.clinicId } : {}),
+      ...(ctx.role === 'DOCTOR' &&
+      !can(ctx, 'view_all_schedules') &&
+      !can(ctx, 'manage_appointments')
+        ? { doctorId: ctx.userId }
+        : {}),
+    },
     select: TRANSITION_SELECT,
   })
   if (row === null) {
@@ -172,7 +181,11 @@ export async function recordResult(args: {
       {
         messageKey: 'appointment.illegalTransition' satisfies AppointmentsMessageKey,
         messageParams: { current: row.status, next: AppointmentStatus.Completed },
-        detail: { current: row.status, next: AppointmentStatus.Completed, isSlotBlock: row.isSlotBlock },
+        detail: {
+          current: row.status,
+          next: AppointmentStatus.Completed,
+          isSlotBlock: row.isSlotBlock,
+        },
       },
     )
   }
@@ -182,8 +195,9 @@ export async function recordResult(args: {
   const resultNote = args.note === undefined ? null : args.note.trim()
 
   await args.tx.appointment.update({
-    where: { id: row.id },
+    where: { id: row.id, tenantId: args.ctx.tenantId, status: row.status },
     data: {
+      serviceOutcome: row.isSlotBlock ? null : 'DONE',
       status: AppointmentStatus.Completed,
       resultRecordedAt: args.now,
       resultNote,

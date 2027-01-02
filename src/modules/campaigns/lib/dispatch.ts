@@ -48,12 +48,9 @@
  */
 
 import { CampaignScheduleKind, CampaignStatus } from '@/core/constants'
-import { formatMoney, renderMessage } from '@/core/localization'
+import { fromUtcInstant, formatMoney, renderMessage } from '@/core/localization'
 import type { TransactionClient } from '@/core/db/scope'
-import {
-  recordCampaignSuppression,
-  sendCampaignMessage,
-} from '@/modules/messages'
+import { recordCampaignSuppression, sendCampaignMessage } from '@/modules/messages'
 import { hasChannelConsent } from '@/modules/notifications'
 import { evaluateGroup, loadAudienceGroup } from '@/modules/audience-groups'
 import { customerBalance } from '@/modules/payments'
@@ -155,7 +152,12 @@ async function closeCampaignPeriod(args: {
     })
     await tx.campaign.update({
       where: { id: campaign.id },
-      data: { scheduledAt: nextAt },
+      data:
+        nextAt &&
+        campaign.endDate &&
+        fromUtcInstant(nextAt, args.settings.utcOffsetMinutes).localDate > campaign.endDate
+          ? { status: CampaignStatus.Finished, audienceLockedAt: now, scheduledAt: null }
+          : { scheduledAt: nextAt },
     })
   }
 }
@@ -189,11 +191,26 @@ async function dispatchOne(args: {
 
   // The conditional write serializes two job rows that might sweep the same campaign.
   const lock = await tx.campaign.updateMany({
-    where: { tenantId, id: campaign.id, status: CampaignStatus.Active, scheduledAt: campaign.scheduledAt },
+    where: {
+      tenantId,
+      id: campaign.id,
+      status: CampaignStatus.Active,
+      scheduledAt: campaign.scheduledAt,
+    },
     data: { scheduledAt: campaign.scheduledAt },
   })
   if (lock.count === 0) return skipped(campaign, 'NOT_ACTIVE')
 
+  if (
+    campaign.endDate &&
+    fromUtcInstant(now, args.settings.utcOffsetMinutes).localDate > campaign.endDate
+  ) {
+    await tx.campaign.update({
+      where: { id: campaign.id },
+      data: { status: CampaignStatus.Finished, scheduledAt: null, audienceLockedAt: now },
+    })
+    return skipped(campaign, 'NOT_ACTIVE')
+  }
   const group = await loadAudienceGroup(tx, tenantId, campaign.audienceGroupId)
   if (!group.isActive) {
     await closeCampaignPeriod(args)
@@ -280,7 +297,19 @@ async function sendToAudience(args: {
     select: { customerId: true, status: true },
   })
   const recorded = new Set(existing.map((row) => row.customerId))
-  const remaining = customerIds.filter((id) => !recorded.has(id))
+  const previous = await tx.messageSend.groupBy({
+    by: ['customerId'],
+    where: {
+      tenantId,
+      campaignId: campaign.id,
+      status: { in: ['QUEUED', 'SENDING', 'SUBMITTED', 'SENT', 'DELIVERED', 'UNKNOWN'] },
+    },
+    _max: { createdAt: true },
+  })
+  const lastContact = new Map(previous.map((p) => [p.customerId, p._max.createdAt?.getTime() ?? 0]))
+  const remaining = customerIds
+    .filter((id) => !recorded.has(id) && (!campaign.oncePerRecipient || !lastContact.has(id)))
+    .sort((a, b) => (lastContact.get(a) ?? 0) - (lastContact.get(b) ?? 0))
   const batch = remaining.slice(0, RECIPIENT_BATCH)
   const reserved = existing.filter((row) => row.status !== 'SUPPRESSED').length
   const names = await loadCustomerNames(tx, tenantId, batch)
@@ -316,7 +345,13 @@ async function sendToAudience(args: {
     }
 
     // The clinic's daily cap, over the clinic's own day.
-    const sentToday = await sendsToday(tx, tenantId, customerId, new Date(now.getTime() - DAY_MS), now)
+    const sentToday = await sendsToday(
+      tx,
+      tenantId,
+      customerId,
+      new Date(now.getTime() - DAY_MS),
+      now,
+    )
     if (sentToday >= args.settings.dailyMessageCap) {
       await recordCampaignSuppression({
         tx,
@@ -364,7 +399,13 @@ async function sendToAudience(args: {
   }
 
   const capReached = campaign.dailyCap !== null && reserved + sent + queued >= campaign.dailyCap
-  return { sent, queued, suppressed, evaluated, complete: capReached || evaluated === remaining.length }
+  return {
+    sent,
+    queued,
+    suppressed,
+    evaluated,
+    complete: capReached || evaluated === remaining.length,
+  }
 }
 
 /**
@@ -377,16 +418,14 @@ async function sendToAudience(args: {
  * its throw on an unknown placeholder is what makes a campaign whose text was never
  * previewed a campaign the settings path catches and not a customer.
  */
-async function renderCampaignText(
-  args: {
-    readonly tx: TransactionClient
-    readonly tenantId: string
-    readonly campaign: CampaignRow
-    readonly customerId: string
-    readonly names: ReadonlyMap<string, string>
-    readonly needsAmount: boolean
-  },
-): Promise<string> {
+async function renderCampaignText(args: {
+  readonly tx: TransactionClient
+  readonly tenantId: string
+  readonly campaign: CampaignRow
+  readonly customerId: string
+  readonly names: ReadonlyMap<string, string>
+  readonly needsAmount: boolean
+}): Promise<string> {
   const name = args.names.get(args.customerId) ?? ''
   if (!args.needsAmount) {
     return renderMessage(args.campaign.messageText, { name })
@@ -454,6 +493,9 @@ const CAMPAIGN_SELECT = {
   scheduleKind: true,
   scheduledAt: true,
   scheduledTime: true,
+  oncePerRecipient: true,
+  repeatDays: true,
+  endDate: true,
   dailyCap: true,
   status: true,
   sentCount: true,
@@ -479,6 +521,9 @@ function asRow(row: {
   readonly scheduleKind: string
   readonly scheduledAt: Date | null
   readonly scheduledTime: string | null
+  readonly oncePerRecipient?: boolean
+  readonly repeatDays?: number | null
+  readonly endDate?: string | null
   readonly dailyCap: number | null
   readonly status: string
   readonly sentCount: number
@@ -502,6 +547,9 @@ function asRow(row: {
     scheduleKind: row.scheduleKind as never,
     scheduledAt: row.scheduledAt,
     scheduledTime: row.scheduledTime,
+    oncePerRecipient: row.oncePerRecipient,
+    repeatDays: row.repeatDays,
+    endDate: row.endDate,
     dailyCap: row.dailyCap,
     status: row.status as never,
     sentCount: row.sentCount,

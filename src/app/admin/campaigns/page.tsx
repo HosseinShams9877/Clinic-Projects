@@ -1,3 +1,5 @@
+import { mayOpen } from '@/app/_shell/features'
+import { CampaignReport } from './_components/CampaignReport'
 /**
  * The manager's campaigns surface — `02-architecture.md` §9's `admin/campaigns.html`.
  *
@@ -162,15 +164,23 @@ export default async function AdminCampaignsPage({
   const groups = await runInTenantScope(ctx, prisma(), (tx) =>
     ensureBuiltInGroups({ tx, tenantId: ctx.tenantId }),
   )
-  const { campaigns, results } = await runInTenantReadScope(ctx, prisma(), async (tx) => {
-    const campaigns = await listCampaigns(tx, ctx.tenantId)
-    const results = await campaignResultsForList(
-      tx,
-      ctx.tenantId,
-      campaigns.map((campaign) => campaign.id),
-    )
-    return { campaigns, results } as const
-  })
+  const { campaigns, results, templates } = await runInTenantReadScope(
+    ctx,
+    prisma(),
+    async (tx) => {
+      const campaigns = await listCampaigns(tx, ctx.tenantId)
+      const results = await campaignResultsForList(
+        tx,
+        ctx.tenantId,
+        campaigns.map((campaign) => campaign.id),
+      )
+      const templates = await tx.messageTemplate.findMany({
+        where: { tenantId: ctx.tenantId, isActive: true },
+        select: { channel: true, text: true },
+      })
+      return { campaigns, results, templates } as const
+    },
+  )
 
   const delivery = await runInTenantReadScope(ctx, prisma(), (tx) =>
     campaignDeliveryOverview(tx, ctx.tenantId),
@@ -192,6 +202,18 @@ export default async function AdminCampaignsPage({
       name: campaign.name,
       status: campaign.status,
       recurring: campaign.isRecurring,
+      schedule: [
+        campaign.scheduleKind === 'DAILY_AT'
+          ? 'هر ' + (campaign.repeatDays ?? 1) + ' روز'
+          : campaign.scheduleKind === 'MONTHLY_DAY'
+            ? 'ماهانه'
+            : 'یک‌بار',
+        campaign.scheduledTime,
+        campaign.endDate ? 'تا ' + campaign.endDate : '',
+        campaign.dailyCap ? 'سقف روزانه ' + campaign.dailyCap : '',
+      ]
+        .filter(Boolean)
+        .join(' · '),
       typeLabel: CAMPAIGN_TYPE_LABELS[campaign.type],
       channelLabel: CHANNEL_LABELS[campaign.channel],
       audienceGroupName: group?.name ?? '',
@@ -204,8 +226,14 @@ export default async function AdminCampaignsPage({
     }
   })
 
+  const report = campaigns.find((c) => c.id === params.report)
+  const draft = campaigns.find((c) => c.id === params.edit && c.status === 'DRAFT')
   const q = asString(params.q).trim()
-  const visible = rows.filter((r) => (!state || r.status === state) && r.name.includes(q))
+  const mine = params.mine === '1'
+  const visible = rows.filter(
+    (r) =>
+      (!mine || r.createdByCurrentUser) && (!state || r.status === state) && r.name.includes(q),
+  )
   const { slice, totalPages } = paginate(visible, page)
 
   /** The chips' six statuses, each the count of rows the state holds. */
@@ -220,6 +248,7 @@ export default async function AdminCampaignsPage({
   /** The href for a state, which is the page's own other params and the state. */
   const stateHrefFor = (next: string | null): string => {
     const sp = new URLSearchParams()
+    if (mine) sp.set('mine', '1')
     if (q) sp.set('q', q)
     if (next !== null) sp.set(STATE_PARAM, next)
     return sp.toString() === '' ? BASE_PATH : `${BASE_PATH}?${sp.toString()}`
@@ -228,6 +257,7 @@ export default async function AdminCampaignsPage({
   /** The href for a page, which keeps the state the chips chose. */
   const pageHrefFor = (next: number): string => {
     const sp = new URLSearchParams()
+    if (mine) sp.set('mine', '1')
     if (q) sp.set('q', q)
     if (state !== '') sp.set(STATE_PARAM, state)
     if (next > 1) sp.set('page', String(next))
@@ -237,6 +267,7 @@ export default async function AdminCampaignsPage({
   /** The href that opens the wizard, which keeps the state and the page beneath it. */
   const newHref = (() => {
     const sp = new URLSearchParams()
+    if (mine) sp.set('mine', '1')
     if (q) sp.set('q', q)
     sp.set(NEW_PARAM, '1')
     if (state !== '') sp.set(STATE_PARAM, state)
@@ -305,8 +336,8 @@ export default async function AdminCampaignsPage({
   const workspaceKey = params[NEW_PARAM] !== undefined ? `open-${presetType}` : 'closed'
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+    <div className="flex min-w-0 flex-col gap-4">
+      <div className="v26-heading">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-bold text-ink">{CAMPAIGNS_PAGE.title}</h1>
           <p className="text-sm text-ink-2">
@@ -318,6 +349,11 @@ export default async function AdminCampaignsPage({
         <a className="v26-secondary" href="#groups">
           {panelCopy.campaignGroups}
         </a>
+        {mayOpen(ctx, 'settings') && (
+          <a className="v26-secondary" href={'/' + session.panel + '/settings?tab=messages'}>
+            تنظیم قالب پیامک
+          </a>
+        )}
         <NewCampaignButton href={newHref} />
       </div>
 
@@ -329,8 +365,39 @@ export default async function AdminCampaignsPage({
         conversion={sends === 0 ? null : visits / sends}
       />
 
+      {report && (
+        <CampaignReport
+          name={report.name}
+          ctx={ctx}
+          id={report.id}
+          page={Math.min(pageFromParam(params.logPage), 1000000)}
+          close={closeHref}
+        />
+      )}
       <CampaignWorkspace
-        key={workspaceKey}
+        templates={templates.filter((t) => !t.text.replace(/\{(name|amount)\}/g, '').includes('{'))}
+        key={draft?.id ?? workspaceKey}
+        draft={
+          draft
+            ? {
+                draftId: draft.id,
+                name: draft.name,
+                endDate: draft.endDate,
+                oncePerRecipient: draft.oncePerRecipient,
+                repeatDays: draft.repeatDays,
+                dailyCap: draft.dailyCap,
+                channel: draft.channel,
+                type: draft.type,
+                scheduleKind: draft.scheduleKind,
+                isRecurring: draft.isRecurring,
+                scheduledAt: draft.scheduledAt?.toISOString() ?? null,
+                scheduledTime: draft.scheduledTime,
+                audienceGroupId: draft.audienceGroupId,
+                messageText: draft.messageText,
+                confidence: 1,
+              }
+            : null
+        }
         typeCards={TYPE_CARDS}
         groups={groupOptions}
         typeOptions={TYPE_OPTIONS}
@@ -338,14 +405,14 @@ export default async function AdminCampaignsPage({
         conversionsByType={conversionsByType}
         lowConfidenceHint={ASSISTANT_LOW_CONFIDENCE_HINT}
         chrome={ADMIN_CAMPAIGNS.wizard}
-        openFromUrl={params[NEW_PARAM] !== undefined}
+        openFromUrl={!!draft || params[NEW_PARAM] !== undefined}
         presetTypeFromUrl={presetType === '' ? null : presetType}
         closeHref={closeHref}
       />
 
-      <section className="flex flex-col rounded-lg border border-line bg-surface">
+      <section className="v26-box min-w-0">
         <div className="grid gap-3 p-3">
-          <form method="get" className="flex gap-2">
+          <form method="get" className="flex flex-wrap gap-2">
             {state && <input name={STATE_PARAM} type="hidden" value={state} />}
             <input
               className="v26-control flex-1"
@@ -353,12 +420,15 @@ export default async function AdminCampaignsPage({
               defaultValue={q}
               placeholder={panelCopy.campaignSearch}
             />
+            <label className="flex items-center gap-1">
+              <input type="checkbox" name="mine" value="1" defaultChecked={mine} /> کمپین‌های من
+            </label>
             <button className="v26-secondary">{panelCopy.search}</button>
           </form>
           <h2 className="flex items-center gap-2 text-base font-bold text-ink">
             {ADMIN_CAMPAIGNS.resultsTitle}
             <span className="rounded-pill bg-brand-50 px-3 py-[4px] text-xs font-semibold text-brand-700 tabular-nums">
-              {toPersianDigits(rows.length)}
+              {toPersianDigits(visible.length)}
             </span>
           </h2>
           <StatusChips

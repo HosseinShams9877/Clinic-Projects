@@ -19,6 +19,9 @@
  */
 
 'use client'
+import { useTransition } from 'react'
+import { addLocalDays } from '@/core/localization'
+import { calendarAllows, calendarInput } from '@/modules/services/lib/calendar'
 
 import { useEffect, useId, useState } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
@@ -60,6 +63,7 @@ import { ShortenDialog } from './shorten-dialog'
 export interface ServiceOption {
   readonly id: string
   readonly name: string
+  readonly bookingCalendar?: string | null
   readonly durationMinutes: number
 }
 
@@ -125,18 +129,20 @@ interface BookingValues {
   readonly lastName: string
 }
 
-import {useRight} from '@/app/_shell/staff-rights'
+import { useRight } from '@/app/_shell/staff-rights'
 export function BookingDialog(props: BookingDialogProps) {
-  const allowed=useRight('manage_appointments')
-  return allowed?<BookingControl {...props}/>:null
+  const allowed = useRight('manage_appointments')
+  return allowed ? <BookingControl {...props} /> : null
 }
-function BookingControl(props:BookingDialogProps){
+function BookingControl(props: BookingDialogProps) {
   const [open, setOpen] = useState(Boolean(props.initialCustomer))
   const [step, setStep] = useState<Step>(1)
   const [values, setValues] = useState<BookingValues>(emptyValues(props))
   const [result, setResult] = useState<ActionResult | null>(null)
   const [pending, setPending] = useState(false)
   const [confirmShorten, setConfirmShorten] = useState(false)
+  const [override, setOverride] = useState('')
+  const [searching, search] = useTransition()
   const [remoteSlots, setRemoteSlots] = useState<readonly string[] | null>(null)
   const titleId = useId()
 
@@ -181,7 +187,7 @@ function BookingControl(props:BookingDialogProps){
         onClick={() => {
           setStep(firstStep)
           setResult(null)
-          setValues(emptyValues({...props,initialCustomer:null}))
+          setValues(emptyValues({ ...props, initialCustomer: null }))
           setConfirmShorten(false)
           setRemoteSlots(null)
           setOpen(true)
@@ -197,7 +203,15 @@ function BookingControl(props:BookingDialogProps){
   const weekdays = offeredWeekdaysOf(props)
   const doctorChoices = doctorsForChosenService(props, values.serviceId)
   const lockedSlot = props.lockedSlot ?? null
-  const freeSlots = freeSlotsFor(props, values.doctorId, values.localDate, remoteSlots, inCycle)
+  const candidates = freeSlotsFor(props, values.doctorId, values.localDate, remoteSlots, inCycle)
+  const mayOverride =
+    props.panel === 'admin' && calendarInput(service?.bookingCalendar)?.allowOverride
+  const freeSlots =
+    !(mayOverride && override.trim()) && service?.bookingCalendar && candidates
+      ? candidates.filter((t) =>
+          calendarAllows(service.bookingCalendar, values.localDate, t, service.durationMinutes),
+        )
+      : candidates
 
   async function submit() {
     const gate = wholeFormError(values, props)
@@ -229,6 +243,7 @@ function BookingControl(props:BookingDialogProps){
       mobile: values.mobile,
       firstName: values.firstName,
       lastName: values.lastName === '' ? undefined : values.lastName,
+      exceptionReason: mayOverride ? override : undefined,
       cycleId: props.continueCycle?.cycleId,
     }
     const outcome =
@@ -414,6 +429,57 @@ function BookingControl(props:BookingDialogProps){
                   </div>
                 </fieldset>
 
+                {mayOverride && (
+                  <label>
+                    تأیید مدیر برای رزرو خارج از برنامه
+                    <input
+                      className="v26-control w-full"
+                      placeholder="علت استثنا (اختیاری)"
+                      maxLength={500}
+                      value={override}
+                      onChange={(e) => setOverride(e.target.value)}
+                    />
+                  </label>
+                )}
+                {!lockedSlot && service && values.doctorId && freeSlots?.length === 0 && (
+                  <button
+                    type="button"
+                    className="v26-secondary"
+                    disabled={searching}
+                    onClick={() =>
+                      search(async () => {
+                        for (let n = 1; n <= 30; n++) {
+                          const day = addLocalDays(values.localDate, n)
+                          const result = await loadFreeSlotsAction(
+                            props.panel,
+                            values.doctorId,
+                            day,
+                          )
+                          if (!result.ok) {
+                            setResult(result)
+                            return
+                          }
+                          const time = result.slots.find((t) =>
+                            calendarAllows(
+                              service.bookingCalendar,
+                              day,
+                              t,
+                              service.durationMinutes,
+                            ),
+                          )
+                          if (time) {
+                            setRemoteSlots(result.slots)
+                            setValues({ ...values, localDate: day, localTime: time })
+                            return
+                          }
+                        }
+                        setResult({ ok: false, message: 'در ۳۰ روز آینده زمان مجاز پیدا نشد.' })
+                      })
+                    }
+                  >
+                    {searching ? 'در حال بررسی…' : 'پیشنهاد نزدیک‌ترین زمان آزاد'}
+                  </button>
+                )}
                 {lockedSlot !== null ? (
                   <div className="flex flex-col gap-2 rounded-md border border-brand-300 bg-brand-50 p-3">
                     <div className="flex items-center justify-between gap-2">
@@ -441,7 +507,10 @@ function BookingControl(props:BookingDialogProps){
                     {SLOT_PICKER.loading}
                   </p>
                 ) : freeSlots.length === 0 ? (
-                  <p className="flex items-center gap-2 rounded-md bg-warn-bg px-3 py-2 text-sm text-warn" role="status">
+                  <p
+                    className="flex items-center gap-2 rounded-md bg-warn-bg px-3 py-2 text-sm text-warn"
+                    role="status"
+                  >
                     <Icon name="warning" size="compact" />
                     {SLOT_PICKER.empty}
                   </p>
@@ -466,7 +535,8 @@ function BookingControl(props:BookingDialogProps){
 
                 {service === undefined ? null : (
                   <p className="text-xs text-ink-3">
-                    {service.name} — {BOOKING_POPUP.duration} {formatNumber(service.durationMinutes)}
+                    {service.name} — {BOOKING_POPUP.duration}{' '}
+                    {formatNumber(service.durationMinutes)}
                   </p>
                 )}
               </>
@@ -475,7 +545,12 @@ function BookingControl(props:BookingDialogProps){
             {step === 3 ? (
               <>
                 <CustomerSearch
-                  customers={props.initialCustomer && !props.customers.some(c=>c.id===props.initialCustomer?.id)?[props.initialCustomer,...props.customers]:props.customers}
+                  customers={
+                    props.initialCustomer &&
+                    !props.customers.some((c) => c.id === props.initialCustomer?.id)
+                      ? [props.initialCustomer, ...props.customers]
+                      : props.customers
+                  }
                   selectedId={values.customerId}
                   mobile={values.mobile}
                   firstName={values.firstName}
@@ -491,14 +566,20 @@ function BookingControl(props:BookingDialogProps){
             ) : null}
 
             {result !== null && !result.ok ? (
-              <p className="flex items-center gap-2 rounded-md bg-danger-bg px-3 py-2 text-sm text-danger" role="alert">
+              <p
+                className="flex items-center gap-2 rounded-md bg-danger-bg px-3 py-2 text-sm text-danger"
+                role="alert"
+              >
                 <Icon name="error" size="compact" />
                 {result.message}
               </p>
             ) : null}
 
             {stepError === null ? null : (
-              <p className="flex items-center gap-2 rounded-md bg-danger-bg px-3 py-2 text-sm text-danger" role="alert">
+              <p
+                className="flex items-center gap-2 rounded-md bg-danger-bg px-3 py-2 text-sm text-danger"
+                role="alert"
+              >
                 <Icon name="error" size="compact" />
                 {stepError}
               </p>
@@ -584,7 +665,8 @@ function doctorsForChosenService(
   if (props.doctorId === undefined) return fromMap
   const onlyThis = fromMap.filter((option) => option.id === props.doctorId)
   if (onlyThis.length > 0) return onlyThis
-  if (props.doctorName !== undefined) return [{ id: props.doctorId, name: props.doctorName }, ...fromMap]
+  if (props.doctorName !== undefined)
+    return [{ id: props.doctorId, name: props.doctorName }, ...fromMap]
   return fromMap
 }
 
@@ -632,9 +714,7 @@ function emptyValues(props: BookingDialogProps): BookingValues {
       serviceId: props.continueCycle.serviceId,
       doctorId: props.continueCycle.doctorId,
       localDate:
-        props.continueCycle.defaultLocalDate ??
-        props.lockedSlot?.localDate ??
-        props.localDate,
+        props.continueCycle.defaultLocalDate ?? props.lockedSlot?.localDate ?? props.localDate,
       localTime: props.lockedSlot?.localTime ?? props.defaultTime ?? '',
       customerId: props.continueCycle.customerId,
       mobile: '',
@@ -783,7 +863,7 @@ function CustomerSearch({
 }) {
   const matches = mobile === '' ? [] : searchCustomers(customers, mobile)
   const chosen =
-    selectedId === '' ? null : customers.find((option) => option.id === selectedId) ?? null
+    selectedId === '' ? null : (customers.find((option) => option.id === selectedId) ?? null)
 
   return (
     <>

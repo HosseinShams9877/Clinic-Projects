@@ -25,29 +25,21 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { AppointmentSource, AppointmentStatus, Permission, Role } from '@/core/constants'
 import { CustomerLifecycle } from '@/core/constants'
-import {
-  asClinicId,
-  asTenantId,
-  asUserId,
-  type TenantId,
-  type UserId,
-} from '@/core/types'
+import { asClinicId, asTenantId, asUserId, type TenantId, type UserId } from '@/core/types'
 import type { TenantContext } from '@/core/tenant'
 import type { PrismaClient } from '@prisma/client'
 
-import { blockHours, bookAppointment, bookOwnAppointment, cancelAppointment, rescheduleAppointment } from '../lib/book'
+import {
+  blockHours,
+  bookAppointment,
+  bookOwnAppointment,
+  cancelAppointment,
+  rescheduleAppointment,
+} from '../lib/book'
 import { recordArrival, recordNoShow, recordResult } from '../lib/transition'
 
-import {
-  createTestDatabase,
-  deleteTestDatabase,
-  type TestDatabase,
-} from '@/core/db/tests/database'
-import {
-  asLocalDate,
-  asLocalTime,
-  type LocalTime,
-} from '@/core/localization'
+import { createTestDatabase, deleteTestDatabase, type TestDatabase } from '@/core/db/tests/database'
+import { asLocalDate, asLocalTime, type LocalTime } from '@/core/localization'
 
 /** The clock the booking reads, so the cancellation's instant is a named fact. */
 const NOW = new Date('2026-10-04T10:00:00Z')
@@ -84,6 +76,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await unscoped.$transaction([
     unscoped.appointment.deleteMany(),
+    unscoped.treatmentCycle.deleteMany(),
     unscoped.holiday.deleteMany(),
     unscoped.service.deleteMany(),
     unscoped.customer.deleteMany(),
@@ -217,10 +210,12 @@ function context(
 }
 
 /** The arguments every booking below shares, with the slot a case varies. */
-function bookArgs(patch: {
-  readonly localTime?: LocalTime
-  readonly doctorId?: UserId
-} = {}) {
+function bookArgs(
+  patch: {
+    readonly localTime?: LocalTime
+    readonly doctorId?: UserId
+  } = {},
+) {
   return {
     tx: unscoped as never,
     ctx: context(TENANT_ID, Role.Manager),
@@ -238,6 +233,56 @@ function bookArgs(patch: {
 }
 
 describe('bookAppointment', () => {
+  it('uses the cycle price in rial, prevents duplicates, and preserves the snapshot on reschedule', async () => {
+    const cycle = await unscoped.treatmentCycle.create({
+      data: {
+        tenantId: TENANT_ID,
+        doctorId: DOCTOR_ID,
+        customerId: CUSTOMER_ID,
+        serviceId: SERVICE_ID,
+        startedAt: NOW,
+        intervalDays: 30,
+        totalSessions: 3,
+        status: 'ACTIVE',
+        sessionPlan: JSON.stringify({ 1: { date: DAY, time: SLOT, price: '280000' } }),
+      },
+    })
+    const first = await bookAppointment({ ...bookArgs(), cycleId: cycle.id })
+    expect(
+      (await unscoped.appointment.findUniqueOrThrow({ where: { id: first.id } })).priceAtBooking,
+    ).toBe(2800000n)
+    await expect(
+      bookAppointment({ ...bookArgs({ localTime: asLocalTime('11:00') }), cycleId: cycle.id }),
+    ).rejects.toThrow()
+    const moved = await rescheduleAppointment({
+      tx: unscoped as never,
+      ctx: context(TENANT_ID, Role.Manager),
+      appointmentId: first.id,
+      newLocalDate: DAY,
+      newLocalTime: asLocalTime('12:00'),
+    })
+    expect(await unscoped.appointment.findUniqueOrThrow({ where: { id: moved.id } })).toMatchObject(
+      { cycleId: cycle.id, priceAtBooking: 2800000n },
+    )
+  })
+  it('enforces the service calendar on the server even when a free time was submitted directly', async () => {
+    await unscoped.service.update({
+      where: { id: SERVICE_ID },
+      data: {
+        bookingCalendar: JSON.stringify({
+          kind: 'monthly',
+          from: 5,
+          to: 15,
+          start: '08:00',
+          end: '16:00',
+          dates: [],
+        }),
+      },
+    })
+    await expect(bookAppointment(bookArgs())).rejects.toThrow()
+    expect(await unscoped.appointment.count()).toBe(0)
+  })
+
   it('writes the row the booking describes, with the snapshot amounts', async () => {
     const created = await bookAppointment(bookArgs())
 
@@ -283,7 +328,9 @@ describe('bookAppointment', () => {
   })
 
   it('refuses a slot outside the doctor working hours', async () => {
-    await expect(bookAppointment(bookArgs({ localTime: asLocalTime('15:00') }))).rejects.toMatchObject({
+    await expect(
+      bookAppointment(bookArgs({ localTime: asLocalTime('15:00') })),
+    ).rejects.toMatchObject({
       messageKey: 'appointment.closed',
     })
   })
@@ -325,7 +372,9 @@ describe('bookAppointment', () => {
       durationMinutes: 60,
     })
 
-    await expect(bookAppointment(bookArgs({ localTime: asLocalTime('11:30') }))).rejects.toMatchObject({
+    await expect(
+      bookAppointment(bookArgs({ localTime: asLocalTime('11:30') })),
+    ).rejects.toMatchObject({
       messageKey: 'appointment.slotTaken',
     })
 
@@ -378,7 +427,10 @@ describe('bookOwnAppointment', () => {
     })
 
     await expect(
-      bookOwnAppointment({ ...bookArgs(), ctx: context(TENANT_ID, Role.Doctor, [Permission.ManageAppointments]) }),
+      bookOwnAppointment({
+        ...bookArgs(),
+        ctx: context(TENANT_ID, Role.Doctor, [Permission.ManageAppointments]),
+      }),
     ).rejects.toMatchObject({ messageKey: 'appointment.quickBookDisabled' })
   })
 
@@ -532,7 +584,9 @@ describe('the manual transitions', () => {
     })
 
     expect(arrived.status).toBe(AppointmentStatus.Arrived)
-    expect(await unscoped.appointment.findUniqueOrThrow({ where: { id: booked.id } })).toMatchObject({
+    expect(
+      await unscoped.appointment.findUniqueOrThrow({ where: { id: booked.id } }),
+    ).toMatchObject({
       status: AppointmentStatus.Arrived,
     })
   })
@@ -570,7 +624,9 @@ describe('the manual transitions', () => {
       reason: '  آمد اما نشد  ',
       now: NOW,
     })
-    expect(await unscoped.appointment.findUniqueOrThrow({ where: { id: booked.id } })).toMatchObject({
+    expect(
+      await unscoped.appointment.findUniqueOrThrow({ where: { id: booked.id } }),
+    ).toMatchObject({
       status: AppointmentStatus.NoShow,
       noShowReason: 'آمد اما نشد',
     })
@@ -581,7 +637,9 @@ describe('the manual transitions', () => {
       data: { status: AppointmentStatus.AwaitingArrival },
     })
     await recordNoShow({ tx: unscoped as never, ctx, appointmentId: second.id, now: NOW })
-    expect(await unscoped.appointment.findUniqueOrThrow({ where: { id: second.id } })).toMatchObject({
+    expect(
+      await unscoped.appointment.findUniqueOrThrow({ where: { id: second.id } }),
+    ).toMatchObject({
       status: AppointmentStatus.NoShow,
       noShowReason: null,
     })

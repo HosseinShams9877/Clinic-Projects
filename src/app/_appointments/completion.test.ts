@@ -35,7 +35,7 @@ import type { PrismaClient } from '@prisma/client'
 import { recordResult } from '@/modules/appointments/lib/transition'
 import { unrecordedCartable } from '@/modules/appointments/lib/queries'
 
-import { recordResultAction } from './actions'
+import { recordResultAction, reverseSession } from './actions'
 
 import { createTestDatabase, deleteTestDatabase, type TestDatabase } from '@/core/db/tests/database'
 
@@ -99,9 +99,12 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await unscoped.$transaction([
+    unscoped.operationRecord.deleteMany(),
     unscoped.payment.deleteMany(),
     unscoped.installment.deleteMany(),
     unscoped.appointment.deleteMany(),
+    unscoped.treatmentCycle.deleteMany(),
+    unscoped.service.deleteMany(),
     unscoped.customer.deleteMany(),
     unscoped.user.deleteMany(),
     unscoped.clinic.deleteMany(),
@@ -175,10 +178,7 @@ async function appointment(patch: {
   return APPOINTMENT_ID
 }
 
-async function completeWith(payment?: {
-  readonly paidAmount?: string
-  readonly note?: string
-}) {
+async function completeWith(payment?: { readonly paidAmount?: string; readonly note?: string }) {
   return recordResultAction('admin', {
     appointmentId: APPOINTMENT_ID,
     note: payment?.note,
@@ -188,6 +188,86 @@ async function completeWith(payment?: {
 }
 
 describe('recordResultAction — the completion and its receipt', () => {
+  it('restores the exact inventory batch on reversing a session with no receipts', async () => {
+    await appointment({ status: AppointmentStatus.Arrived })
+    await unscoped.service.create({
+      data: {
+        id: 'srv',
+        tenantId: TENANT_ID,
+        clinicId: CLINIC_ID,
+        name: 'test',
+        searchName: 'test',
+        category: 'LASER',
+        price: PRICE,
+        durationMinutes: 30,
+        defaultSessions: 3,
+        defaultIntervalDays: 30,
+      },
+    })
+    await unscoped.appointment.update({ where: { id: APPOINTMENT_ID }, data: { serviceId: 'srv' } })
+    for (const [kind, payload] of Object.entries({
+      item: { name: 'gel', enabled: 'فعال', unit: 'ml' },
+      template: { service: 'srv', item: 'item', quantity: '2' },
+      receipt: { day: '1405-01-01' },
+      batch: { source: 'receipt', item: 'item', quantity: '5', cost: '20' },
+    })) {
+      await unscoped.operationRecord.create({
+        data: {
+          tenantId: TENANT_ID,
+          scope: CLINIC_ID,
+          area: 'inventory',
+          kind,
+          ref: kind,
+          payload: JSON.stringify(payload),
+          actor: DOCTOR_ID,
+        },
+      })
+    }
+    const stock = async () =>
+      JSON.parse(
+        (await unscoped.operationRecord.findFirstOrThrow({ where: { kind: 'batch' } })).payload,
+      ).quantity
+    const finish = (quantity: string) =>
+      recordResultAction('admin', {
+        appointmentId: APPOINTMENT_ID,
+        stock: { quantities: { template: quantity }, reason: 'test', version: 0 },
+      })
+    expect((await finish('6')).ok).toBe(false)
+    expect(await stock()).toBe('5')
+    expect(await finish('2')).toMatchObject({ ok: true })
+    expect(await stock()).toBe('3')
+    expect((await unscoped.treatmentCycle.findFirstOrThrow()).completedSessions).toBe(1)
+    await reverseSession(APPOINTMENT_ID, 'test')
+    expect(await stock()).toBe('5')
+    expect((await unscoped.treatmentCycle.findFirstOrThrow()).completedSessions).toBe(0)
+  })
+  it('rolls back completion and receipt together if the new plan is invalid', async () => {
+    await appointment({ status: AppointmentStatus.Arrived })
+    const result = await recordResultAction('admin', {
+      appointmentId: APPOINTMENT_ID,
+      paidAmount: '1000000',
+      plan: { kind: 'CHEQUE', count: 0, months: 1, date: '1405-08-14' },
+    })
+    expect(result.ok).toBe(false)
+    expect(await unscoped.payment.count()).toBe(0)
+    expect(
+      (await unscoped.appointment.findUniqueOrThrow({ where: { id: APPOINTMENT_ID } })).status,
+    ).toBe('ARRIVED')
+  })
+  it('splits only the outstanding amount after the receipt', async () => {
+    await appointment({ status: AppointmentStatus.Arrived })
+    const result = await recordResultAction('admin', {
+      appointmentId: APPOINTMENT_ID,
+      paidAmount: '1000000',
+      plan: { kind: 'INSTALLMENT', count: 4, months: 2, date: '1405-08-14' },
+    })
+    expect(result.ok).toBe(true)
+    expect(await unscoped.installment.findFirst()).toMatchObject({
+      amount: 500000n,
+      totalPlanAmount: 2000000n,
+      intervalMonths: 2,
+    })
+  })
   it('completes an arrived visit and writes the desk payment against it', async () => {
     await appointment({ status: AppointmentStatus.Arrived })
 
@@ -219,9 +299,9 @@ describe('recordResultAction — the completion and its receipt', () => {
     const result = await completeWith({ note: 'پرداخت در محل' })
     expect(result).toEqual({ ok: true, appointmentId: APPOINTMENT_ID })
 
-    expect((await unscoped.appointment.findUniqueOrThrow({ where: { id: APPOINTMENT_ID } })).status).toBe(
-      AppointmentStatus.Completed,
-    )
+    expect(
+      (await unscoped.appointment.findUniqueOrThrow({ where: { id: APPOINTMENT_ID } })).status,
+    ).toBe(AppointmentStatus.Completed)
     expect(await unscoped.payment.count()).toBe(0)
   })
 
@@ -310,9 +390,9 @@ describe('recordResult — the alarm row and the guards the module owns', () => 
       appointmentId: APPOINTMENT_ID,
       now: NOW,
     })
-    expect((await unscoped.appointment.findUniqueOrThrow({ where: { id: APPOINTMENT_ID } })).status).toBe(
-      AppointmentStatus.Completed,
-    )
+    expect(
+      (await unscoped.appointment.findUniqueOrThrow({ where: { id: APPOINTMENT_ID } })).status,
+    ).toBe(AppointmentStatus.Completed)
   })
 
   it("answers a 404 for another tenant's appointment rather than writing into it", async () => {
@@ -342,7 +422,12 @@ describe('recordResult — the alarm row and the guards the module owns', () => 
     })
 
     await expect(
-      recordResult({ tx: unscoped as never, ctx: manager, appointmentId: APPOINTMENT_ID, now: NOW }),
+      recordResult({
+        tx: unscoped as never,
+        ctx: manager,
+        appointmentId: APPOINTMENT_ID,
+        now: NOW,
+      }),
     ).rejects.toMatchObject({ messageKey: 'appointment.notFound' })
   })
 })

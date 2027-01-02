@@ -158,8 +158,8 @@ export default async function AdminCyclesPage({
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+    <div className="flex min-w-0 flex-col gap-4">
+      <div className="v26-heading">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-bold text-ink">{CYCLES_PAGE.admin.title}</h1>
           <p className="text-sm text-ink-2">
@@ -168,10 +168,6 @@ export default async function AdminCyclesPage({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1 rounded-pill bg-surface-sunken px-3 py-[6px] text-xs font-semibold text-ink-3">
-            <Icon name="view" size="compact" />
-            {ADMIN_CYCLES.readOnly}
-          </span>
           <Link
             href="/admin/campaigns"
             className="inline-flex items-center gap-2 rounded-sm border border-brand-btn bg-brand-btn p-[10px_18px] text-sm font-semibold text-ink-inverse no-underline shadow-brand hover:bg-brand-600"
@@ -363,7 +359,7 @@ function DueTable({
   readonly nearCount: number
 }) {
   return (
-    <section className="flex flex-col rounded-lg border border-line bg-surface">
+    <section className="v26-box min-w-0">
       <div className="flex flex-col gap-3 border-b border-line px-4 py-3 panel:flex-row panel:items-center panel:justify-between">
         <span className="grow" />
         <DueChips filter={filter} total={total} overdueCount={overdueCount} nearCount={nearCount} />

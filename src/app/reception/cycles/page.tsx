@@ -105,8 +105,8 @@ export default async function ReceptionCyclesPage({
         todaysReminders(tx, session.tenantId, now),
       ])
       return {
-        listRows: list,
-        activeRows: active,
+        listRows: session.role==="DOCTOR"?list.filter(r=>r.doctorId===session.permissions.userId):list,
+        activeRows: session.role==="DOCTOR"?active.filter(r=>r.doctorId===session.permissions.userId):active,
         offset,
         autoSms: reminders.filter((row) => row.kind !== null).length,
       }

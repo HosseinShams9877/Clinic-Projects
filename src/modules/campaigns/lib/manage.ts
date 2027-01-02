@@ -1,3 +1,4 @@
+import { diffLocalDays, isValidLocalDate } from '@/core/localization'
 /**
  * The campaign writes — CRUD, and the status machine whose one edge is the approval
  * gate.
@@ -78,6 +79,9 @@ const CAMPAIGN_SELECT = {
   scheduleKind: true,
   scheduledAt: true,
   scheduledTime: true,
+  oncePerRecipient: true,
+  repeatDays: true,
+  endDate: true,
   dailyCap: true,
   status: true,
   sentCount: true,
@@ -128,6 +132,9 @@ export async function createCampaign(args: {
       scheduleKind: args.input.scheduleKind,
       scheduledAt: args.input.scheduledAt,
       scheduledTime: args.input.scheduledTime,
+      oncePerRecipient: args.input.oncePerRecipient ?? false,
+      repeatDays: args.input.repeatDays ?? null,
+      endDate: args.input.endDate ?? null,
       dailyCap: args.input.dailyCap,
       status: CampaignStatus.Draft,
     },
@@ -171,7 +178,7 @@ export async function updateCampaign(args: {
   }
 
   const row = await args.tx.campaign.update({
-    where: { id: args.campaignId },
+    where: { id: args.campaignId, tenantId: args.ctx.tenantId, status: CampaignStatus.Draft },
     data: {
       audienceGroupId: args.input.audienceGroupId,
       name: args.input.name.trim(),
@@ -182,6 +189,9 @@ export async function updateCampaign(args: {
       scheduleKind: args.input.scheduleKind,
       scheduledAt: args.input.scheduledAt,
       scheduledTime: args.input.scheduledTime,
+      oncePerRecipient: args.input.oncePerRecipient ?? false,
+      repeatDays: args.input.repeatDays ?? null,
+      endDate: args.input.endDate ?? null,
       dailyCap: args.input.dailyCap,
     },
     select: CAMPAIGN_SELECT,
@@ -352,13 +362,10 @@ async function transitionCampaign(
  */
 export function assertApprovalFacts(campaign: CampaignRow, campaignId: string): void {
   if (campaign.approvedByUserId === null || campaign.approvedAt === null) {
-    throw new DomainError(
-      `Campaign ${campaignId} has no approval and cannot become active.`,
-      {
-        messageKey: 'campaigns.notApproved',
-        detail: { campaignId, status: campaign.status },
-      },
-    )
+    throw new DomainError(`Campaign ${campaignId} has no approval and cannot become active.`, {
+      messageKey: 'campaigns.notApproved',
+      detail: { campaignId, status: campaign.status },
+    })
   }
 }
 
@@ -385,7 +392,10 @@ export function advanceSchedule(args: {
   const current = fromUtcInstant(args.now, args.utcOffsetMinutes).localDate
   const at = (date: typeof current) => toUtcInstant(date, asLocalTime(time), args.utcOffsetMinutes)
   if (args.campaign.scheduleKind === CampaignScheduleKind.DailyAt) {
-    return at(current) > args.now ? at(current) : at(addLocalDays(current, 1))
+    const step = args.campaign.repeatDays ?? 1
+    const periods = Math.max(1, Math.floor(diffLocalDays(current, local.localDate) / step))
+    const next = addLocalDays(local.localDate, periods * step)
+    return at(next) > args.now ? at(next) : at(addLocalDays(next, step))
   }
 
   const start = jalaliParts(local.localDate)
@@ -404,6 +414,13 @@ export function advanceSchedule(args: {
  * @throws DomainError — the type or the schedule kind is not one the closed sets hold.
  */
 export function validateCampaignInput(input: CampaignInput): void {
+  if (
+    (input.endDate != null && !isValidLocalDate(input.endDate)) ||
+    (input.repeatDays != null &&
+      (!Number.isInteger(input.repeatDays) || input.repeatDays < 1 || input.repeatDays > 365))
+  ) {
+    throw new DomainError('Invalid interval', { messageKey: 'campaigns.scheduleRequired' })
+  }
   if (input.name.trim().length === 0) {
     throw new ValidationError('A campaign needs a name.', {
       messageKey: 'campaigns.nameRequired',
@@ -486,6 +503,9 @@ function asRow(row: {
   readonly scheduleKind: string
   readonly scheduledAt: Date | null
   readonly scheduledTime: string | null
+  readonly oncePerRecipient?: boolean
+  readonly repeatDays?: number | null
+  readonly endDate?: string | null
   readonly dailyCap: number | null
   readonly status: string
   readonly sentCount: number
@@ -509,6 +529,9 @@ function asRow(row: {
     scheduleKind: row.scheduleKind as CampaignScheduleKind,
     scheduledAt: row.scheduledAt,
     scheduledTime: row.scheduledTime,
+    oncePerRecipient: row.oncePerRecipient,
+    repeatDays: row.repeatDays,
+    endDate: row.endDate,
     dailyCap: row.dailyCap,
     status: row.status as CampaignStatus,
     sentCount: row.sentCount,

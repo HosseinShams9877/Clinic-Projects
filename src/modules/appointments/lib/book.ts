@@ -1,3 +1,6 @@
+import { reserveResource } from '@/app/_operations/resources'
+import { plans } from '@/modules/cycles/lib/session-plan'
+import { calendarAllows, calendarInput } from '@/modules/services/lib/calendar'
 /**
  * Creating, blocking, rescheduling and cancelling an appointment.
  *
@@ -20,11 +23,7 @@
  * the override existed.
  */
 
-import {
-  AppointmentSource,
-  AppointmentStatus,
-  isMember,
-} from '@/core/constants'
+import { AppointmentSource, AppointmentStatus, isMember } from '@/core/constants'
 import type { PermissionOverrides, TenantContext } from '@/core/tenant'
 import type { ClinicId, TenantId, UserId } from '@/core/types'
 import type { TransactionClient } from '@/core/db/scope'
@@ -37,11 +36,7 @@ import {
   type LocalTime,
 } from '@/core/localization'
 import type { Prisma } from '@prisma/client'
-import {
-  DomainError,
-  NotFoundError,
-  type AppErrorOptions,
-} from '@/core/types'
+import { DomainError, NotFoundError, type AppErrorOptions } from '@/core/types'
 import { requirePermission } from '@/modules/roles-permissions'
 
 import type { AppointmentsMessageKey } from '../catalog'
@@ -74,6 +69,8 @@ export interface BookArgs {
   readonly priceAtBooking: bigint
   readonly depositAmount: bigint
   readonly source: string
+  readonly exceptionReason?: string
+  readonly replacingAppointmentId?: string
   readonly cycleId?: string
 }
 
@@ -109,9 +106,9 @@ export async function bookAppointment(args: BookArgs): Promise<CreatedAppointmen
   requirePermission(args.ctx, 'manage_appointments')
 
   const settings = await readBookingSettings(args.tx, args.ctx.tenantId)
-  await assertSlotBookable(args, settings)
+  const schedule = await assertSlotBookable(args, settings)
 
-  return createBookingRow(args, settings)
+  return createBookingRow(args, settings, schedule)
 }
 
 /**
@@ -130,8 +127,8 @@ export async function bookPublicAppointment(args: PublicBookArgs): Promise<Creat
     )
   }
 
-  await assertSlotBookable(args, settings)
-  return createBookingRow(args, settings)
+  const schedule = await assertSlotBookable(args, settings)
+  return createBookingRow(args, settings, schedule)
 }
 
 /**
@@ -161,14 +158,38 @@ export async function bookOwnAppointment(args: BookArgs): Promise<CreatedAppoint
     )
   }
 
-  await assertSlotBookable(args, settings)
-  return createBookingRow(args, settings)
+  const schedule = await assertSlotBookable(args, settings)
+  return createBookingRow(args, settings, schedule)
 }
 
 /**
  * The domain rules a booking's slot has to satisfy, before any write is attempted.
  */
-async function assertSlotBookable(args: AnyBookArgs, settings: BookingSettings): Promise<void> {
+async function assertSlotBookable(args: AnyBookArgs, settings: BookingSettings) {
+  const service = await args.tx.service.findFirst({
+    where: { tenantId: args.ctx.tenantId, id: args.serviceId },
+    select: { bookingCalendar: true },
+  })
+  const calendar = calendarInput(service?.bookingCalendar)
+  const outside = !calendarAllows(
+    service?.bookingCalendar,
+    args.localDate,
+    args.localTime,
+    args.durationMinutes,
+  )
+  const reason = outside ? args.exceptionReason?.trim() : undefined
+  if (
+    outside &&
+    !(
+      args.ctx.role === 'MANAGER' &&
+      calendar?.allowOverride === true &&
+      reason &&
+      reason.length <= 500
+    )
+  )
+    throw appointmentError('Outside service calendar', 'appointment.closed', {
+      localDate: args.localDate,
+    })
   const day = await loadSlotDay(args, settings)
   if (!day.bookable) {
     throw appointmentError(
@@ -184,6 +205,7 @@ async function assertSlotBookable(args: AnyBookArgs, settings: BookingSettings):
       { localDate: args.localDate, localTime: args.localTime, doctorId: args.doctorId },
     )
   }
+  return { resource: calendar?.resource, reason }
 }
 
 /**
@@ -265,9 +287,7 @@ async function loadSlotDay(
   }
 
   const ranges: readonly Range[] = blockRanges(blocks)
-  const covered = ranges.some(
-    (range) => range.start <= slotStart && range.end >= slotEnd,
-  )
+  const covered = ranges.some((range) => range.start <= slotStart && range.end >= slotEnd)
   return { bookable: true, slotAvailable: !covered }
 }
 
@@ -278,12 +298,52 @@ async function loadSlotDay(
 async function createBookingRow(
   args: AnyBookArgs,
   settings: BookingSettings,
+  schedule: { resource?: string; reason?: string },
 ): Promise<CreatedAppointment> {
   const scheduledAt = toUtcInstant(args.localDate, args.localTime, settings.utcOffsetMinutes)
   const slotKey = scheduledAt.toISOString()
 
+  let price = args.priceAtBooking
+  if (args.cycleId) {
+    const cycle = await args.tx.treatmentCycle.findFirst({
+      where: {
+        id: args.cycleId,
+        tenantId: args.ctx.tenantId,
+        doctorId: args.doctorId,
+        customerId: args.customerId,
+        serviceId: args.serviceId,
+        status: { in: ['ACTIVE', 'DUE', 'AT_RISK'] },
+      },
+      select: { sessionPlan: true, completedSessions: true, totalSessions: true, updatedAt: true },
+    })
+    if (!cycle || (cycle.totalSessions > 0 && cycle.completedSessions >= cycle.totalSessions))
+      throw appointmentError('Cycle mismatch', 'appointment.illegalTransition', {})
+    const plan = plans(cycle.sessionPlan)[cycle.completedSessions + 1]
+    if (plan?.deadline && args.localDate > plan.deadline)
+      throw appointmentError('Cycle deadline', 'appointment.closed', { localDate: args.localDate })
+    if (!args.replacingAppointmentId && plan?.price) {
+      price = BigInt(plan.price) * 10n
+      if (price < args.depositAmount)
+        throw appointmentError('Price below deposit', 'appointment.illegalTransition', {})
+    }
+    const claim = await args.tx.treatmentCycle.updateMany({
+      where: {
+        id: args.cycleId,
+        tenantId: args.ctx.tenantId,
+        updatedAt: cycle.updatedAt,
+        appointments: {
+          none: {
+            id: args.replacingAppointmentId ? { not: args.replacingAppointmentId } : undefined,
+            status: { in: ['BOOKED', 'AWAITING_ARRIVAL', 'ARRIVED', 'RESULT_NOT_RECORDED'] },
+          },
+        },
+      },
+      data: { inContactList: false },
+    })
+    if (!claim.count) throw appointmentError('Already booked', 'appointment.slotTaken', {})
+  }
   try {
-    return await args.tx.appointment.create({
+    const created = await args.tx.appointment.create({
       data: {
         tenantId: args.ctx.tenantId,
         clinicId: args.clinicId,
@@ -299,12 +359,28 @@ async function createBookingRow(
         source: sourceOrDefault(args.source),
         isSlotBlock: false,
         slotKey,
-        priceAtBooking: args.priceAtBooking,
+        bookingException: schedule.reason,
+        bookingApprovedBy: schedule.reason ? args.ctx.userId : null,
+        priceAtBooking: price,
         depositAmount: args.depositAmount,
         depositStatus: args.depositAmount > 0n ? 'PENDING' : null,
       },
       select: APPOINTMENT_SELECT,
     })
+    if (schedule.resource)
+      await reserveResource(
+        args.tx,
+        args.ctx.tenantId,
+        args.clinicId,
+        { resource: schedule.resource, doctor: args.doctorId, title: 'رزرو خدمت' },
+        args.localDate,
+        args.localTime,
+        args.durationMinutes,
+        created.id,
+        args.ctx.userId,
+        args.replacingAppointmentId,
+      )
+    return created
   } catch (error) {
     if (isUniqueViolation(error)) {
       throw appointmentError(
@@ -347,7 +423,8 @@ export async function blockHours(args: {
   })
   if (conflict !== null) {
     const conflictStart = minutesOf(conflict.localTime)
-    const overlaps = conflictStart < range.end && conflictStart + conflict.durationMinutes > range.start
+    const overlaps =
+      conflictStart < range.end && conflictStart + conflict.durationMinutes > range.start
     if (overlaps) {
       throw appointmentError(
         `The block on ${args.localDate} ${args.localTime} covers appointment ${conflict.id}.`,
@@ -419,6 +496,7 @@ export async function rescheduleAppointment(args: {
     priceAtBooking: current.priceAtBooking,
     depositAmount: current.depositAmount,
     source: current.source ?? AppointmentSource.Reception,
+    replacingAppointmentId: current.id,
     cycleId: current.cycleId ?? undefined,
   })
 
@@ -499,7 +577,7 @@ export async function updateAppointment(args: {
 
   const service = await args.tx.service.findFirst({
     where: { id: serviceId, tenantId: args.ctx.tenantId },
-    select: { durationMinutes: true, price: true },
+    select: { bookingCalendar: true, durationMinutes: true, price: true },
   })
   if (service === null) {
     throw appointmentError(
@@ -524,6 +602,12 @@ export async function updateAppointment(args: {
     localDate === current.localDate &&
     localTime === current.localTime
 
+  if (current.cycleId && (doctorId !== current.doctorId || serviceId !== current.serviceId))
+    throw appointmentError('Cycle mismatch', 'appointment.illegalTransition', {
+      appointmentId: current.id,
+    })
+  if (sameSlot && !calendarAllows(service.bookingCalendar, localDate, localTime, durationMinutes))
+    throw appointmentError('Outside service calendar', 'appointment.closed', { localDate })
   if (!sameSlot) {
     await assertSlotBookable(
       {
@@ -546,7 +630,40 @@ export async function updateAppointment(args: {
 
   const scheduledAt = toUtcInstant(localDate, localTime, settings.utcOffsetMinutes)
   const slotKey = scheduledAt.toISOString()
-
+  const resource = calendarInput(service.bookingCalendar)?.resource
+  const allocations = await args.tx.operationRecord.findMany({
+    where: {
+      tenantId: args.ctx.tenantId,
+      scope: current.clinicId,
+      area: 'resources',
+      kind: 'allocation',
+      payload: { contains: current.id },
+    },
+  })
+  for (const rec of allocations) {
+    const old = JSON.parse(rec.payload)
+    if (old.appointment !== current.id) continue
+    if (!resource)
+      throw appointmentError('Linked resource', 'appointment.illegalTransition', {
+        appointmentId: current.id,
+      })
+    await args.tx.operationRecord.update({
+      where: { id: rec.id, revision: rec.revision },
+      data: { kind: 'previousAllocation' },
+    })
+  }
+  if (resource)
+    await reserveResource(
+      args.tx,
+      args.ctx.tenantId,
+      current.clinicId,
+      { resource, doctor: doctorId, title: 'رزرو خدمت' },
+      localDate,
+      localTime,
+      durationMinutes,
+      current.id,
+      args.ctx.userId,
+    )
   try {
     return await args.tx.appointment.update({
       where: { id: current.id },
@@ -557,7 +674,7 @@ export async function updateAppointment(args: {
         localDate,
         localTime,
         durationMinutes,
-        priceAtBooking: service.price,
+        priceAtBooking: current.cycleId ? current.priceAtBooking : service.price,
         // The `slotKey` is written only when the slot itself changed. Writing it
         // on every update runs the unique index against the row's own key and
         // raises a `P2002` a caller reads as "taken" on a slot the row is already

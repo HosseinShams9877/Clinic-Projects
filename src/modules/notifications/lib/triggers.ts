@@ -1,3 +1,4 @@
+import { plans } from '@/modules/cycles/lib/session-plan'
 /**
  * The seven automatic messages and their triggers — `06-constants.md` §4.10's set,
  * `02-architecture.md` §6's moments.
@@ -45,11 +46,7 @@
  * priority order then decides between the kinds that survived.
  */
 
-import {
-  AppointmentStatus,
-  AutomaticMessageKind,
-  CycleStatus,
-} from '@/core/constants'
+import { AppointmentStatus, AutomaticMessageKind, CycleStatus } from '@/core/constants'
 import {
   addLocalDays,
   asLocalDate,
@@ -94,7 +91,9 @@ export function customerName(row: {
   readonly firstName: string
   readonly lastName: string | null
 }): string {
-  return row.lastName === null || row.lastName === '' ? row.firstName : `${row.firstName} ${row.lastName}`
+  return row.lastName === null || row.lastName === ''
+    ? row.firstName
+    : `${row.firstName} ${row.lastName}`
 }
 
 /**
@@ -224,31 +223,46 @@ async function nextSessionReminders(
   tenantId: string,
   now: Date,
 ): Promise<readonly AutomaticCandidate[]> {
-  const dueSoon = new Date(now.getTime() + LOOKBACK.cycleDueSoonDays * DAY_MS)
+  const dueSoon = new Date(now.getTime() + 90 * DAY_MS)
   const { utcOffsetMinutes } = await readDebtSettings(tx, tenantId)
   const rows = withCustomer(
-    await tx.treatmentCycle.findMany({
-      where: {
-        tenantId,
-        status: { in: [CycleStatus.Active, CycleStatus.Due] },
-        nextDueDate: { lte: dueSoon },
-      },
-      select: {
-        id: true,
-        customerId: true,
-        currentSessionNumber: true,
-        nextDueDate: true,
-      },
-      orderBy: { nextDueDate: 'asc' },
-      take: 200,
-    }),
+    await tx.treatmentCycle
+      .findMany({
+        where: {
+          tenantId,
+          status: { in: [CycleStatus.Active, CycleStatus.Due] },
+          nextDueDate: { lte: dueSoon },
+        },
+        select: {
+          id: true,
+          customerId: true,
+          currentSessionNumber: true,
+          sessionPlan: true,
+          completedSessions: true,
+          nextDueDate: true,
+        },
+        orderBy: { nextDueDate: 'asc' },
+      })
+      .then((items) =>
+        items
+          .filter(
+            (r) =>
+              r.nextDueDate &&
+              r.nextDueDate.getTime() <=
+                now.getTime() +
+                  (plans(r.sessionPlan)[r.completedSessions + 1]?.reminderDays ??
+                    LOOKBACK.cycleDueSoonDays) *
+                    DAY_MS,
+          )
+          .slice(0, 200),
+      ),
   )
 
   return uniqueByCustomer(tx, tenantId, rows, (row) => ({
     kind: AutomaticMessageKind.NextSessionReminder,
     customerId: row.customerId,
     values: {
-      sessionNumber: row.currentSessionNumber + 1,
+      sessionNumber: row.completedSessions + 1,
       date:
         row.nextDueDate === null
           ? ''

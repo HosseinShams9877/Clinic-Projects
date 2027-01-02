@@ -55,6 +55,7 @@
  */
 
 'use server'
+import { calendarInput } from '@/modules/services/lib/calendar'
 
 import { revalidatePath } from 'next/cache'
 
@@ -75,10 +76,9 @@ import { removeFile, storeFile, type StoredFile } from '@/modules/storage'
 import { moduleFailureMessage } from '@/app/_shared/module-failure'
 import { SERVICES_PAGE } from '@/app/catalog'
 
-import {requireFeature} from '@/app/_shell/feature-session'
+import { requireFeature } from '@/app/_shell/feature-session'
 
 /** The catalogue's own panel, which the manager column holds. */
-
 
 /**
  * The form is a Toman surface and the column is Rial, so every money field this file
@@ -93,7 +93,12 @@ export type ActionResult = { readonly ok: true } | { readonly ok: false; readonl
 
 /** The answer an image upload reads, richer because the form shows the stored URL. */
 export type UploadResult =
-  | { readonly ok: true; readonly url: string; readonly backend: 'vercel-blob' | 'public'; readonly key: string }
+  | {
+      readonly ok: true
+      readonly url: string
+      readonly backend: 'vercel-blob' | 'public'
+      readonly key: string
+    }
   | { readonly ok: false; readonly message: string }
 
 /** The fields the new-service form sends, as the form holds them (money in Toman). */
@@ -106,6 +111,7 @@ export interface ServiceInput {
   readonly durationMinutes: string
   readonly defaultSessions?: string
   readonly defaultIntervalDays?: string
+  readonly bookingCalendar?: string | null
   readonly showPriceOnSite?: boolean
 }
 
@@ -141,7 +147,8 @@ interface ScopeArgs {
 }
 
 /** One action's pre-scope outcome: either the parsed input or the sentence the form reads. */
-type Parsed<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly message: string }
+type Parsed<T> =
+  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly message: string }
 
 /* ── The five textual writes ───────────────────────────────────────────────── */
 
@@ -152,8 +159,18 @@ type Parsed<T> = { readonly ok: true; readonly value: T } | { readonly ok: false
  * the manager reads "choose another name" as information rather than as a refusal.
  */
 export async function createServiceAction(input: ServiceInput): Promise<ActionResult> {
+  try {
+    calendarInput(input.bookingCalendar)
+  } catch {
+    return {
+      ok: false,
+      message: 'برنامه برگزاری معتبر نیست. ساعت‌ها، روزها و تاریخ‌های شمسی را بررسی کنید.',
+    }
+  }
   const parsed = parseServiceInput(input)
   if (!parsed.ok) return parsed
+  const error = validateDurationAndSessions(parsed.value)
+  if (error) return { ok: false, message: error }
   const result = await inTenantScope(({ tx, ctx }) =>
     createService({
       tx,
@@ -165,6 +182,7 @@ export async function createServiceAction(input: ServiceInput): Promise<ActionRe
       durationMinutes: parsed.value.durationMinutes,
       defaultSessions: parsed.value.defaultSessions,
       defaultIntervalDays: parsed.value.defaultIntervalDays,
+      bookingCalendar: input.bookingCalendar,
       showPriceOnSite: input.showPriceOnSite,
     }).then(() => SUCCESS),
   )
@@ -184,8 +202,18 @@ export async function updateServiceAction(
   serviceId: string,
   input: ServiceUpdateInput,
 ): Promise<ActionResult> {
+  try {
+    calendarInput(input.bookingCalendar)
+  } catch {
+    return {
+      ok: false,
+      message: 'برنامه برگزاری معتبر نیست. ساعت‌ها، روزها و تاریخ‌های شمسی را بررسی کنید.',
+    }
+  }
   const parsed = parseServiceUpdate(input)
   if (!parsed.ok) return parsed
+  const error = validateDurationAndSessions(parsed.value)
+  if (error) return { ok: false, message: error }
   const result = await inTenantScope(({ tx, ctx }) =>
     updateService({
       tx,
@@ -198,6 +226,7 @@ export async function updateServiceAction(
       durationMinutes: parsed.value.durationMinutes,
       defaultSessions: parsed.value.defaultSessions,
       defaultIntervalDays: parsed.value.defaultIntervalDays,
+      bookingCalendar: input.bookingCalendar,
       showPriceOnSite: input.showPriceOnSite,
     }).then(() => SUCCESS),
   )
@@ -377,8 +406,11 @@ const FAILED = { succeeded: false } as const
  * request; the two paths here are the two the manager and the desk are looking at.
  */
 function revalidateCatalogue(): void {
-  for(const panel of ['admin','doctor','reception']) revalidatePath('/'+panel+'/services')
-  revalidatePath('/reception/appointments')
+  for (const panel of ['admin', 'doctor', 'reception']) revalidatePath('/' + panel + '/services')
+  for (const panel of ['admin', 'doctor', 'reception']) {
+    revalidatePath('/' + panel + '/appointments')
+    revalidatePath('/' + panel + '/cycles')
+  }
 }
 
 /* ── The form's own four parses ────────────────────────────────────────────── */
@@ -391,6 +423,23 @@ function revalidateCatalogue(): void {
  * `bigint`, and an error raised inside the scope would arrive as a key the catalogue
  * does not own.
  */
+function validateDurationAndSessions({
+  defaultSessions = 1,
+  defaultIntervalDays = 0,
+  durationMinutes = 1,
+}: Partial<ServiceNumbers>) {
+  if (
+    defaultSessions > 365 ||
+    defaultSessions < 1 ||
+    defaultIntervalDays > 365 ||
+    defaultIntervalDays < 0 ||
+    durationMinutes < 1 ||
+    durationMinutes > 1440
+  )
+    return 'تعداد جلسات باید ۱ تا ۳۶۵، فاصله صفر تا ۳۶۵ روز و مدت خدمت ۱ تا ۱۴۴۰ دقیقه باشد.'
+  return null
+}
+
 function parseServiceInput(input: ServiceInput): Parsed<ServiceNumbers> {
   const price = parseMoney(input.price)
   if (!price.ok) return price
@@ -473,16 +522,16 @@ function parseOptionalMoney(value: string | undefined): Parsed<bigint | undefine
 
 /** One required count field, as the column's number. */
 function parseCount(value: string): Parsed<number> {
-  const parsed = Number.parseInt(normalizeDigits(value.trim()), 10)
-  if (Number.isNaN(parsed)) return { ok: false, message: SERVICES_PAGE.validation.count }
+  const parsed = Number(normalizeDigits(value.trim()))
+  if (!Number.isSafeInteger(parsed)) return { ok: false, message: SERVICES_PAGE.validation.count }
   return { ok: true, value: parsed }
 }
 
 /** One optional count field, or the nothing the form sent. */
 function parseOptionalCount(value: string | undefined): Parsed<number | undefined> {
   if (value === undefined || value.trim() === '') return skip()
-  const parsed = Number.parseInt(normalizeDigits(value.trim()), 10)
-  if (Number.isNaN(parsed)) return { ok: false, message: SERVICES_PAGE.validation.count }
+  const parsed = Number(normalizeDigits(value.trim()))
+  if (!Number.isSafeInteger(parsed)) return { ok: false, message: SERVICES_PAGE.validation.count }
   return { ok: true, value: parsed }
 }
 

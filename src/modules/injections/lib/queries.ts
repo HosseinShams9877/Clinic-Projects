@@ -86,6 +86,8 @@ function asRow(raw: {
   readonly appointmentId: string | null
   readonly doctorId: string
   readonly doctor: { readonly firstName: string; readonly lastName: string }
+  readonly pointX?: number | null
+  readonly pointY?: number | null
   readonly area: string
   readonly material: string
   readonly brand: string | null
@@ -108,6 +110,8 @@ function asRow(raw: {
       raw.doctor.lastName === ''
         ? raw.doctor.firstName
         : `${raw.doctor.firstName} ${raw.doctor.lastName}`,
+    pointX: raw.pointX,
+    pointY: raw.pointY,
     area: raw.area,
     material: raw.material,
     brand: raw.brand,

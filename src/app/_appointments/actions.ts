@@ -4,6 +4,16 @@
 
 'use server'
 
+import { check, Invalid } from '../_operations/rules'
+import {
+  stockAccess,
+  stockForSession,
+  applySessionStock,
+  returnSessionStock,
+} from './session-stock'
+import { can, requirePermission } from '@/modules/roles-permissions'
+import { toUtcInstant, fromUtcInstant } from '@/core/localization'
+import { readUtcOffsetMinutes } from '@/modules/cycles/lib/settings'
 import { revalidatePath } from 'next/cache'
 
 import { prisma, runInTenantScope } from '@/core/db'
@@ -41,6 +51,7 @@ export type ActionResult =
   | { readonly ok: false; readonly message: string }
 
 export interface BookingInput {
+  readonly exceptionReason?: string
   readonly doctorId: string
   readonly serviceId: string
   readonly localDate: string
@@ -70,6 +81,12 @@ export interface EditInput {
 }
 
 export interface ResultInput {
+  readonly stock?: { quantities: Record<string, string>; version: number; reason: string }
+  readonly outcome?: 'DONE' | 'NOT_DONE'
+  readonly plan?: { count: number; months: number; date: string; kind: 'CHEQUE' | 'INSTALLMENT' }
+  readonly tracking?: string
+  readonly receiveDate?: string
+  readonly receiveTime?: string
   readonly appointmentId: string
   readonly note?: string
   readonly paidAmount?: string
@@ -79,6 +96,7 @@ export interface ResultInput {
 }
 
 interface ScopeArgs {
+  readonly session: Awaited<ReturnType<typeof resolveStaffPanel>>
   readonly tx: Parameters<Parameters<typeof runInTenantScope<unknown>>[2]>[0]
   readonly ctx: TenantContext
   readonly tenantId: string
@@ -90,14 +108,20 @@ async function inTenantScope<T>(
   block: (args: ScopeArgs) => Promise<T>,
 ): Promise<T | { readonly ok: false; readonly message: string }> {
   const session = await resolveStaffPanel(panel)
-  return runInTenantScope(session.permissions, prisma(), (tx) =>
-    block({
-      tx,
-      ctx: session.permissions,
-      tenantId: session.tenantId,
-      userId: session.permissions.userId,
-    }),
+  return runInTenantScope(
+    session.permissions,
+    prisma(),
+    (tx) =>
+      block({
+        session,
+        tx,
+        ctx: session.permissions,
+        tenantId: session.tenantId,
+        userId: session.permissions.userId,
+      }),
+    { timeout: 20000, maxWait: 5000 },
   ).catch((error: unknown) => {
+    if (error instanceof Invalid) return { ok: false as const, message: error.message }
     console.error('[inTenantScope] caught raw error:', error)
     return { ok: false as const, message: appointmentsFailureMessage(error) }
   })
@@ -107,6 +131,8 @@ function revalidateAppointments(): void {
   revalidatePath('/reception/appointments')
   revalidatePath('/admin/appointments')
   revalidatePath('/doctor')
+  revalidatePath('/doctor/appointments')
+  revalidatePath('/account/appointments')
 }
 
 function revalidateCycles(): void {
@@ -116,7 +142,7 @@ function revalidateCycles(): void {
 }
 
 function revalidateCampaigns(): void {
-  revalidatePath('/admin/campaigns')
+  for (const panel of ['admin', 'doctor', 'reception']) revalidatePath('/' + panel + '/campaigns')
 }
 
 function revalidateDebts(): void {
@@ -206,15 +232,8 @@ export async function createBookingAction(
       priceAtBooking: service.price,
       depositAmount: service.depositAmount,
       source: AppointmentSource.Reception,
+      exceptionReason: input.exceptionReason,
       cycleId: input.cycleId,
-    })
-
-    // 👈 لاگ اصلاح‌شده (customerId از متغیر خارجی)
-    console.log('🚨 BOOKING CREATED:', {
-      id: created.id,
-      status: created.status,
-      customerId: customerId,
-      servicePrice: service.price.toString(),
     })
 
     await attributeAppointmentToCampaign({
@@ -257,6 +276,7 @@ export async function quickBookAction(panel: Panel, input: BookingInput): Promis
       priceAtBooking: service.price,
       depositAmount: service.depositAmount,
       source: AppointmentSource.Reception,
+      exceptionReason: input.exceptionReason,
       cycleId: input.cycleId,
     })
 
@@ -323,23 +343,88 @@ export async function markArrivedAction(
   return { ok: true, appointmentId: result.id }
 }
 
-export async function recordResultAction(
-  panel: Panel,
-  input: ResultInput,
-): Promise<ActionResult> {
+export async function resultOptions(panel: Panel, id: string) {
+  const session = await resolveStaffPanel(panel)
+  const ctx = session.permissions
+  requirePermission(ctx, 'record_appointment_result')
+  check(panel !== 'account')
+  const inventory = await stockAccess(session, panel)
+  return runInTenantScope(
+    ctx,
+    prisma(),
+    async (tx) => {
+      const a = await tx.appointment.findFirstOrThrow({
+        where: {
+          id,
+          tenantId: ctx.tenantId,
+          clinicId: ctx.clinicId ?? undefined,
+          doctorId: panel === 'doctor' ? ctx.userId : undefined,
+        },
+        select: { isSlotBlock: true, cycle: { select: { advanceRemaining: true } } },
+      })
+      const payment = can(ctx, 'record_payment') && !a.isSlotBlock
+      const base = {
+        payment,
+        credit: payment ? (a.cycle?.advanceRemaining ?? 0n) : 0n,
+        version: 0,
+        used: false,
+        items: [] as { id: string; name: string; quantity: string }[],
+      }
+      if (!inventory || a.isSlotBlock) return base
+      const { s, used, templates } = await stockForSession(tx, session, panel, id)
+      return {
+        ...base,
+        version: s.version,
+        used: !!used.length,
+        items: templates.map((t) => {
+          const item = s.get('item', t.data.item!)
+          return { id: t.ref, name: item.name + ' · ' + item.unit, quantity: t.data.quantity! }
+        }),
+      }
+    },
+    { timeout: 20000 },
+  )
+}
+export async function recordResultAction(panel: Panel, input: ResultInput): Promise<ActionResult> {
   const parsed = parseResultInput(input)
   if (!parsed.ok) return parsed
 
-  const result = await inTenantScope(panel, async ({ tx, ctx, tenantId, userId }) => {
-    // ۱. گرفتن اطلاعات نوبت قبل از تغییر وضعیت
-    const originalAppointment = await tx.appointment.findUnique({
-      where: { id: input.appointmentId, tenantId },
-      select: { cycleId: true, customerId: true, serviceId: true, doctorId: true, scheduledAt: true }
-    })
-
-    if (!originalAppointment) throw new Error('Appointment not found')
-
-    // ۲. تغییر وضعیت نوبت به COMPLETED
+  const result = await inTenantScope(panel, async ({ tx, ctx, tenantId, userId, session }) => {
+    check(panel !== 'account')
+    if (input.outcome === 'NOT_DONE') {
+      requirePermission(ctx, 'record_appointment_result')
+      check(input.note?.trim(), 'علت انجام نشدن خدمت را ثبت کنید.')
+      const a = await tx.appointment.update({
+        where: {
+          tenantId,
+          id: input.appointmentId,
+          isSlotBlock: false,
+          status: { in: ['ARRIVED', 'RESULT_NOT_RECORDED'] },
+          clinicId: ctx.clinicId ?? undefined,
+          doctorId: panel === 'doctor' ? ctx.userId : undefined,
+        },
+        data: {
+          status: 'CANCELLED',
+          serviceOutcome: 'NOT_DONE',
+          cancelledAt: realClock(),
+          cancelReason: input.note,
+          resultNote: input.note,
+          resultRecordedAt: realClock(),
+          slotKey: null,
+        },
+        select: {
+          id: true,
+          payments: { select: { id: true }, take: 1 },
+          installments: { select: { id: true }, take: 1 },
+        },
+      })
+      check(
+        !a.payments.length && !a.installments.length,
+        'ابتدا اسناد مالی این نوبت را تعیین تکلیف کنید.',
+      )
+      await returnSessionStock(tx, session, panel, a.id, input.note!)
+      return { id: a.id }
+    }
     const completed = await recordResult({
       tx,
       ctx,
@@ -348,44 +433,156 @@ export async function recordResultAction(
       now: realClock(),
     })
 
-    // ۳. ثبت پرداخت (اگر ورودی پرداخت داشت، هرچند الان از دیالوگ خالی میاد)
-    if (parsed.value.payment !== null) {
-      await writeReceipt({
-        tx,
-        tenantId,
-        userId,
-        appointmentId: completed.id,
-        amount: parsed.value.payment.amount,
-        method: parsed.value.payment.method,
-        kind: PaymentKind.Partial,
-        discountAmount: parsed.value.payment.discountAmount,
-        discountReason: parsed.value.payment.discountReason,
-        note: parsed.value.payment.note,
-        now: realClock(),
-      })
-    }
-
-    // ۴. جلو بردن جلسه درمان
-    if (originalAppointment.cycleId !== null) {
-      console.log('🎯 Attempting to advance cycle:', originalAppointment.cycleId)
-      
-      await recordCompletedSession({
-        tx,
-        ctx,
-        facts: {
-          appointmentId: input.appointmentId,
-          customerId: originalAppointment.customerId as string,
-          serviceId: originalAppointment.serviceId as string,
-          doctorId: originalAppointment.doctorId,
-          scheduledAt: originalAppointment.scheduledAt,
+    if (completed.serviceId && !input.stock && !completed.isSlotBlock) {
+      const records = await tx.operationRecord.findMany({
+        where: {
+          tenantId,
+          scope: completed.clinicId,
+          area: 'inventory',
+          kind: { in: ['template', 'consume'] },
+          OR: [
+            { payload: { contains: completed.id } },
+            { payload: { contains: completed.serviceId } },
+          ],
         },
-        now: realClock(),
+        select: { kind: true, payload: true },
       })
-      console.log('✅ Cycle advanced successfully!')
-    } else {
-      console.log('⚠️ Appointment has no cycleId, skipping cycle update.')
+      const required = records.some(
+        (r) => r.kind === 'template' && JSON.parse(r.payload).service === completed.serviceId,
+      )
+      const used = records.some(
+        (r) => r.kind === 'consume' && JSON.parse(r.payload).appointment === completed.id,
+      )
+      check(!required || used, 'الگوی مصرف فعال است. ثبت مصرف توسط کاربر مجاز لازم است.')
     }
-    
+    if (input.stock)
+      await applySessionStock(
+        tx,
+        session,
+        panel,
+        completed.id,
+        input.stock.quantities,
+        input.stock.reason,
+        input.stock.version,
+      )
+    if (!completed.isSlotBlock && completed.customerId) {
+      const payment = parsed.value.payment
+      if (payment || input.plan) requirePermission(ctx, 'record_payment')
+      const row = await tx.appointment.findUniqueOrThrow({
+        where: { tenantId, id: completed.id },
+        select: {
+          priceAtBooking: true,
+          payments: { select: { amount: true, discountAmount: true } },
+          installments: { select: { id: true }, take: 1 },
+          cycle: { select: { id: true, advanceRemaining: true, advanceReceivedAt: true } },
+        },
+      })
+      let balance =
+        row.priceAtBooking - row.payments.reduce((n, p) => n + p.amount + p.discountAmount, 0n)
+      const cycle = row.cycle
+      if (cycle && cycle.advanceRemaining > 0n && balance > 0n) {
+        const amount = balance < cycle.advanceRemaining ? balance : cycle.advanceRemaining
+        await tx.treatmentCycle.update({
+          where: { tenantId, id: cycle.id, advanceRemaining: cycle.advanceRemaining },
+          data: { advanceRemaining: { decrement: amount } },
+        })
+        await writeReceipt({
+          tx,
+          tenantId,
+          userId,
+          appointmentId: completed.id,
+          amount,
+          method: PaymentMethod.Cash,
+          kind: PaymentKind.Deposit,
+          discountAmount: 0n,
+          discountReason: null,
+          note: 'تخصیص پیش‌پرداخت دوره',
+          now: cycle.advanceReceivedAt ?? realClock(),
+        })
+        balance -= amount
+      }
+      const offset = await readUtcOffsetMinutes(tx, tenantId)
+      if (payment) {
+        check(
+          payment.amount + payment.discountAmount <= balance,
+          'مبلغ و تخفیف بیشتر از مانده جلسه است.',
+        )
+        check(!row.installments.length, 'پرداخت را از برنامه اقساط ثبت کنید.')
+        const now = realClock(),
+          local = fromUtcInstant(now, offset)
+        await writeReceipt({
+          tx,
+          tenantId,
+          userId,
+          appointmentId: completed.id,
+          amount: payment.amount,
+          method: payment.method,
+          kind: PaymentKind.Partial,
+          discountAmount: payment.discountAmount,
+          discountReason: payment.discountReason,
+          note: input.tracking?.trim() || null,
+          now: toUtcInstant(
+            asLocalDate(input.receiveDate || local.localDate),
+            asLocalTime(input.receiveTime || local.localTime),
+            offset,
+          ),
+        })
+        balance -= payment.amount + payment.discountAmount
+      }
+      if (input.plan) {
+        const { count, months, date, kind } = input.plan
+        check(
+          !row.installments.length &&
+            Number.isInteger(count) &&
+            count >= 2 &&
+            count <= 60 &&
+            Number.isInteger(months) &&
+            months >= 1 &&
+            months <= 12 &&
+            balance >= BigInt(count) &&
+            ['CHEQUE', 'INSTALLMENT'].includes(kind),
+          'مبلغ یا برنامه اقساط معتبر نیست.',
+        )
+        await tx.installment.create({
+          data: {
+            tenantId,
+            appointmentId: completed.id,
+            sequence: 1,
+            amount: balance / BigInt(count),
+            totalPlanAmount: balance,
+            totalPlanCount: count,
+            intervalMonths: months,
+            dueAt: toUtcInstant(asLocalDate(date), asLocalTime('00:00'), offset),
+            type: kind,
+          },
+        })
+      }
+    }
+    if (completed.customerId && completed.serviceId && !completed.isSlotBlock) {
+      const service = completed.cycleId
+        ? null
+        : await tx.service.findFirst({
+            where: { id: completed.serviceId, tenantId },
+            select: { defaultSessions: true, defaultIntervalDays: true },
+          })
+      if (
+        completed.cycleId ||
+        (service && service.defaultSessions > 1 && service.defaultIntervalDays > 0)
+      ) {
+        await recordCompletedSession({
+          tx,
+          ctx,
+          now: realClock(),
+          facts: {
+            appointmentId: completed.id,
+            customerId: completed.customerId,
+            doctorId: completed.doctorId,
+            serviceId: completed.serviceId,
+            scheduledAt: completed.scheduledAt,
+          },
+        })
+      }
+    }
     return completed
   })
 
@@ -393,6 +590,7 @@ export async function recordResultAction(
   revalidateAppointments()
   revalidateCycles()
   revalidateDebts()
+  revalidatePath('/', 'layout')
   return { ok: true, appointmentId: result.id }
 }
 export async function markNoShowAction(
@@ -519,8 +717,7 @@ export async function loadFreeSlotsForCycleAction(
 }
 
 type Parsed<T> =
-  | { readonly ok: true; readonly value: T }
-  | { readonly ok: false; readonly message: string }
+  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly message: string }
 
 interface ParsedPayment {
   readonly amount: bigint
@@ -532,10 +729,10 @@ interface ParsedPayment {
 
 function parseResultInput(input: ResultInput): Parsed<{ readonly payment: ParsedPayment | null }> {
   const paidText = (input.paidAmount ?? '').trim()
-  if (paidText === '') return { ok: true, value: { payment: null } }
+  if (paidText === '' && !input.discountAmount) return { ok: true, value: { payment: null } }
 
-  const amount = parseTomanToRial(paidText)
-  if (amount === null || amount <= 0n) {
+  const amount = paidText ? parseTomanToRial(paidText) : 0n
+  if (amount === null || amount < 0n || (amount === 0n && !input.discountAmount)) {
     return { ok: false, message: RESULT_POPUP.moneyInvalid }
   }
 
@@ -577,4 +774,77 @@ function parseTomanToRial(value: string): bigint | null {
 function parseOptionalTomanToRial(value: string | undefined): bigint | null {
   if (value === undefined || value.trim() === '') return 0n
   return parseTomanToRial(value)
+}
+
+export async function reverseSession(id: string, reason: string) {
+  if (!reason.trim() || reason.length > 500) return 'علت بازگردانی الزامی است.'
+  const result = await inTenantScope('admin', async ({ tx, ctx, session, tenantId, userId }) => {
+    requirePermission(ctx, 'record_appointment_result')
+    requirePermission(ctx, 'act_on_cycles')
+    requirePermission(ctx, 'record_payment')
+    const a = await tx.appointment.update({
+      where: {
+        id,
+        tenantId,
+        clinicId: ctx.clinicId ?? undefined,
+        status: 'COMPLETED',
+        isSlotBlock: false,
+      },
+      data: { status: 'ARRIVED', serviceOutcome: null, resultRecordedAt: null },
+      select: {
+        cycleId: true,
+        resultNote: true,
+        payments: { select: { id: true }, take: 1 },
+        installments: { select: { id: true }, take: 1 },
+        clinicId: true,
+      },
+    })
+    check(!a.payments.length && !a.installments.length, 'جلسه سند مالی دارد و قابل بازگردانی نیست.')
+    if (a.cycleId) {
+      const c = await tx.treatmentCycle.findFirstOrThrow({ where: { id: a.cycleId, tenantId } })
+      check(c.status !== 'ABANDONED', 'دوره بسته شده است.')
+      const others = await tx.appointment.findMany({
+        where: {
+          tenantId,
+          cycleId: c.id,
+          status: {
+            in: ['ARRIVED', 'BOOKED', 'AWAITING_ARRIVAL', 'RESULT_NOT_RECORDED', 'COMPLETED'],
+          },
+        },
+        select: { id: true, status: true, scheduledAt: true },
+        orderBy: { scheduledAt: 'desc' },
+      })
+      check(
+        others[0]?.id === id && others.slice(1).every((o) => o.status === 'COMPLETED'),
+        'فقط آخرین جلسه بدون رزرو بعدی قابل برگشت است.',
+      )
+      await tx.treatmentCycle.update({
+        where: { id: c.id, tenantId, updatedAt: c.updatedAt },
+        data: {
+          completedSessions: others.length - 1,
+          currentSessionNumber: others.length,
+          lastSessionAt: others[1]?.scheduledAt ?? null,
+          status: 'ACTIVE',
+          nextDueDate: others[0].scheduledAt,
+          inContactList: false,
+        },
+      })
+    }
+    await returnSessionStock(tx, session, 'admin', id, reason)
+    await tx.operationRecord.create({
+      data: {
+        tenantId,
+        scope: a.clinicId,
+        area: 'inventory',
+        kind: 'reversal',
+        actor: userId,
+        ref: crypto.randomUUID(),
+        payload: JSON.stringify({ appointment: id, reason, previousNote: a.resultNote }),
+      },
+    })
+    return { ok: true as const }
+  })
+  if (!result.ok) return result.message
+  revalidatePath('/', 'layout')
+  return 'جلسه به وضعیت حاضر برگشت.'
 }

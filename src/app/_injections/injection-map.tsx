@@ -23,12 +23,20 @@ import {
 } from './injection-map-catalog'
 import { INJECTION_TAB, INJECTION_MAP } from './catalog'
 
+export type FacePoint = { pointX: number; pointY: number }
+export function facePoint(svg: SVGSVGElement, event: { clientX: number; clientY: number }) {
+  const transform = svg.getScreenCTM()
+  if (!transform) return null
+  const { x, y } = new DOMPoint(event.clientX, event.clientY).matrixTransform(transform.inverse())
+  if (x < 400 || x > 1050 || y < 85 || y > 985) return null
+  return { pointX: (x - 400) / 650, pointY: (y - 85) / 900 }
+}
 export function InjectionMap({
   rows,
   onAreaClick,
 }: {
   readonly rows: readonly InjectionRow[]
-  readonly onAreaClick: (area: InjectionArea) => void
+  readonly onAreaClick: (area: InjectionArea | null, point: FacePoint) => void
 }) {
   // اگر خالی بود، همچنان نقاط کلیک‌پذیر را نشان بده تا بشود تزریق اضافه کرد
   if (rows.length === 0) {
@@ -103,16 +111,22 @@ function FaceSvg({
 }: {
   readonly rows: readonly InjectionRow[]
   readonly sessionByRowId: ReadonlyMap<string, number>
-  readonly onAreaClick: (area: InjectionArea) => void
+  readonly onAreaClick: (area: InjectionArea | null, point: FacePoint) => void
 }) {
   const offsetByArea = new Map<string, number>()
 
   return (
     <svg
       role="img"
+      onClick={(event) => {
+        const point = facePoint(event.currentTarget, event)
+        if (!point) return
+        const area = (event.target as Element).getAttribute('data-area')
+        onAreaClick(area && isMember(InjectionArea, area) ? area : null, point)
+      }}
       aria-label={INJECTION_MAP.title}
       viewBox="400 85 650 900"
-      className="mx-auto block h-auto w-full max-w-[420px]"
+      className="cursor-crosshair mx-auto block h-auto w-full max-w-[420px]"
     >
       <image
         href="/face-map.svg"
@@ -132,7 +146,7 @@ function FaceSvg({
           r={CLICK_RADIUS}
           fill="transparent"
           className="cursor-pointer transition-colors hover:fill-brand-50/50"
-          onClick={() => onAreaClick(area as InjectionArea)}
+          data-area={area}
         >
           <title>{INJECTION_AREA_LABELS[area as InjectionArea]}</title>
         </circle>
@@ -147,8 +161,8 @@ function FaceSvg({
         offsetByArea.set(row.area, count + 1)
         const ring = 6 * count
         const angle = (Math.PI * 2 * count) / 6
-        const x = point.x + ring * Math.cos(angle)
-        const y = point.y + ring * Math.sin(angle)
+        const x = row.pointX != null ? 400 + row.pointX * 650 : point.x + ring * Math.cos(angle)
+        const y = row.pointY != null ? 85 + row.pointY * 900 : point.y + ring * Math.sin(angle)
 
         return (
           <g key={row.id} pointerEvents="none">

@@ -160,13 +160,10 @@ export async function loadBookableService(args: {
     })
   }
   if (!row.isActive) {
-    throw new DomainError(
-      `Service ${args.serviceId} is inactive and cannot be booked.`,
-      {
-        messageKey: 'service.notBookable' satisfies ServicesMessageKey,
-        detail: { serviceId: args.serviceId, name: row.name },
-      },
-    )
+    throw new DomainError(`Service ${args.serviceId} is inactive and cannot be booked.`, {
+      messageKey: 'service.notBookable' satisfies ServicesMessageKey,
+      detail: { serviceId: args.serviceId, name: row.name },
+    })
   }
 
   return asServiceRow(row)
@@ -239,6 +236,7 @@ function asServiceRow(row: ServiceSelectRow): ServiceRow {
     depositAmount: row.depositAmount,
     durationMinutes: row.durationMinutes,
     defaultSessions: row.defaultSessions,
+    bookingCalendar: row.bookingCalendar,
     defaultIntervalDays: row.defaultIntervalDays,
     isActive: row.isActive,
     showPriceOnSite: row.showPriceOnSite,
@@ -257,6 +255,7 @@ type ServiceSelectRow = {
   readonly depositAmount: bigint
   readonly durationMinutes: number
   readonly defaultSessions: number
+  readonly bookingCalendar?: string | null
   readonly defaultIntervalDays: number
   readonly isActive: boolean
   readonly showPriceOnSite: boolean

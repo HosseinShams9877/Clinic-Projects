@@ -66,6 +66,7 @@ export interface CampaignRowView {
   /** The row's status, as the module's own closed set spells it. */
   readonly status: string
   /** The two badges the row's own schedule reads. */
+  readonly schedule?: string
   readonly recurring: boolean
   /** The four labels the page resolved from the module's catalogs. */
   readonly typeLabel: string
@@ -129,7 +130,7 @@ const STATUS_TONES: Readonly<Record<StatusTone, string>> = {
 export function CampaignsTable({ campaigns }: CampaignsTableProps) {
   return (
     <div className="overflow-x-auto">
-      <table className="min-w-full divide-y divide-line text-sm">
+      <table className="v26-table">
         <thead className="bg-surface-sunken text-ink-3">
           <tr>
             {TABLE_HEADERS.map((header) => (
@@ -190,7 +191,11 @@ function CampaignRow({ campaign }: { readonly campaign: CampaignRowView }) {
             campaign.recurring ? 'bg-brand-50 text-brand-700' : 'bg-neutral-bg text-ink-2',
           )}
         >
-          {campaign.recurring ? ADMIN_CAMPAIGNS.runRecurring : ADMIN_CAMPAIGNS.runOnce}
+          {campaign.schedule
+            ? toPersianDigits(campaign.schedule)
+            : campaign.recurring
+              ? ADMIN_CAMPAIGNS.runRecurring
+              : ADMIN_CAMPAIGNS.runOnce}
         </span>
       </td>
       <td className="whitespace-nowrap px-4 py-3 text-ink-3">{campaign.channelLabel}</td>
@@ -219,6 +224,17 @@ function CampaignRow({ campaign }: { readonly campaign: CampaignRowView }) {
       <td className="whitespace-nowrap px-4 py-3">
         <div className="flex flex-col items-start gap-2">
           <div className="flex flex-wrap gap-2">
+            <a
+              className="v26-link"
+              href={'?report=' + encodeURIComponent(campaign.id) + '#delivery-report'}
+            >
+              گزارش
+            </a>
+            {campaign.status === 'DRAFT' && (
+              <a className="v26-secondary" href={'?edit=' + encodeURIComponent(campaign.id)}>
+                ویرایش
+              </a>
+            )}
             <RowAction campaign={campaign} pending={pending} onRun={run} />
           </div>
           {campaign.status === 'AWAITING_APPROVAL' && campaign.createdByCurrentUser ? (

@@ -154,7 +154,12 @@ export async function cancelOwnAppointment(args: {
   readonly appointmentId: string
   readonly now: Date
 }): Promise<CustomerCancellation> {
-  const current = await loadOwnAppointment(args.tx, args.tenantId, args.customerId, args.appointmentId)
+  const current = await loadOwnAppointment(
+    args.tx,
+    args.tenantId,
+    args.customerId,
+    args.appointmentId,
+  )
 
   if (current.scheduledAt.getTime() - args.now.getTime() < CUSTOMER_CANCEL_WINDOW_MS) {
     throw new DomainError(
@@ -215,7 +220,12 @@ export async function rescheduleOwnAppointment(args: {
   readonly newLocalDate: LocalDate
   readonly newLocalTime: LocalTime
 }): Promise<{ readonly id: string; readonly localDate: string; readonly localTime: string }> {
-  const current = await loadOwnAppointment(args.tx, args.tenantId, args.customerId, args.appointmentId)
+  const current = await loadOwnAppointment(
+    args.tx,
+    args.tenantId,
+    args.customerId,
+    args.appointmentId,
+  )
 
   if (current.serviceId === null) {
     throw new DomainError(`Appointment ${current.id} holds no service to reschedule.`, {
@@ -237,6 +247,7 @@ export async function rescheduleOwnAppointment(args: {
     priceAtBooking: current.priceAtBooking,
     depositAmount: 0n,
     source: current.source ?? 'reception',
+    replacingAppointmentId: current.id,
     cycleId: current.cycleId ?? undefined,
   })
 
@@ -345,7 +356,9 @@ function asOwnRow(row: {
     depositAmount: row.depositAmount,
     serviceName: row.service?.name ?? null,
     doctorName:
-      row.doctor.lastName === null ? row.doctor.firstName : `${row.doctor.firstName} ${row.doctor.lastName}`,
+      row.doctor.lastName === null
+        ? row.doctor.firstName
+        : `${row.doctor.firstName} ${row.doctor.lastName}`,
   })
 }
 

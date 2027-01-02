@@ -47,10 +47,16 @@ import type { TransactionClient } from '@/core/db/scope'
 import type { TenantContext } from '@/core/tenant'
 import { DomainError } from '@/core/types'
 import { realClock } from '@/core/lib/clock'
-import { addLocalDays, asLocalDate, asLocalTime, fromUtcInstant, toUtcInstant } from '@/core/localization'
+import {
+  addLocalDays,
+  asLocalDate,
+  asLocalTime,
+  fromUtcInstant,
+  toUtcInstant,
+} from '@/core/localization'
 
 import { CAMPAIGNS_PAGE } from '@/app/catalog'
-import {requireFeature} from '@/app/_shell/feature-session'
+import { requireFeature } from '@/app/_shell/feature-session'
 import { moduleFailureMessage } from '@/app/_shared/module-failure'
 import { readSendSettings } from '@/modules/messages'
 import {
@@ -58,6 +64,7 @@ import {
   activateCampaign,
   approveAndScheduleCampaign,
   createCampaign,
+  updateCampaign,
   ensureCampaignsDispatchJob,
   retryCampaignDelivery,
   previewCampaignAudience,
@@ -65,10 +72,7 @@ import {
   resumeCampaign,
   submitCampaignForApproval,
 } from '@/modules/campaigns'
-import {
-  type CampaignProposal,
-  interpretCampaignBrief,
-} from '@/modules/campaign-assistant'
+import { type CampaignProposal, interpretCampaignBrief } from '@/modules/campaign-assistant'
 import {
   type AudienceGroupRow,
   evaluateGroup,
@@ -84,6 +88,12 @@ export type FormFailure = { readonly ok: false; readonly message: string }
 
 /** The assistant's proposal, with its group key resolved to the tenant's own row. */
 export interface AssistantProposal {
+  readonly draftId?: string
+  readonly name?: string
+  readonly endDate?: string | null
+  readonly oncePerRecipient?: boolean
+  readonly repeatDays?: number | null
+  readonly dailyCap?: number | null
   readonly type: CampaignProposal['type']
   readonly audienceGroupId: string | null
   readonly messageText: string
@@ -98,6 +108,7 @@ export interface AssistantProposal {
 
 /** The fields the builder sends, as the form holds them before the module parses them. */
 export interface CampaignFormInput {
+  readonly draftId?: string
   readonly name: string
   readonly type: string
   readonly channel: string
@@ -107,6 +118,9 @@ export interface CampaignFormInput {
   readonly localDate: string
   readonly localTime: string
   readonly isRecurring: boolean
+  readonly oncePerRecipient?: boolean
+  readonly repeatDays?: string
+  readonly endDate?: string
   readonly dailyCap: string
 }
 
@@ -219,7 +233,11 @@ export async function previewAudienceSampleAction(
         : []
       return Object.freeze({
         count: customerIds.length,
-        names: await customerNames(tx, session.permissions.tenantId, customerIds.slice(0, SAMPLE_SIZE)),
+        names: await customerNames(
+          tx,
+          session.permissions.tenantId,
+          customerIds.slice(0, SAMPLE_SIZE),
+        ),
       })
     })
     return { ok: true, sample }
@@ -263,9 +281,7 @@ async function customerNames(
  * contract takes, because a `LocalDate` and a `LocalTime` are branded types a form cannot
  * produce and the conversion is the boundary's job (`05-conventions.md` §7).
  */
-export async function createCampaignAction(
-  input: CampaignFormInput,
-): Promise<ActionResult> {
+export async function createCampaignAction(input: CampaignFormInput): Promise<ActionResult> {
   const type = input.type
   const channel = input.channel
   if (!isMember(CampaignType, type) || !isMember(Channel, channel)) {
@@ -279,6 +295,10 @@ export async function createCampaignAction(
     }
   }
 
+  const repeatDays = input.scheduleKind === 'DAILY_AT' ? Number(input.repeatDays || 1) : null
+  const endDate = input.scheduleKind === 'ONE_TIME' ? null : input.endDate || null
+  if (repeatDays !== null && (!Number.isInteger(repeatDays) || repeatDays < 1 || repeatDays > 365))
+    return { ok: false, message: 'فاصله تکرار باید بین ۱ و ۳۶۵ روز باشد.' }
   const parsed = parseSchedule(input)
   if (!parsed.ok) return parsed
 
@@ -290,13 +310,33 @@ export async function createCampaignAction(
     if (schedule.scheduleKind === 'DAILY_AT' && schedule.scheduledTime !== null) {
       const today = fromUtcInstant(now, settings.utcOffsetMinutes).localDate
       const time = asLocalTime(schedule.scheduledTime)
-      const todayAt = toUtcInstant(today, time, settings.utcOffsetMinutes)
-      scheduledAt = todayAt >= now ? todayAt : toUtcInstant(addLocalDays(today, 1), time, settings.utcOffsetMinutes)
+      const todayAt = toUtcInstant(
+        input.localDate > today ? asLocalDate(input.localDate) : today,
+        time,
+        settings.utcOffsetMinutes,
+      )
+      scheduledAt =
+        todayAt >= now
+          ? todayAt
+          : toUtcInstant(addLocalDays(today, 1), time, settings.utcOffsetMinutes)
     } else if (input.localDate.trim() !== '' && schedule.scheduleKind !== 'DAILY_AT') {
-      const time = input.localTime.trim() || (schedule.scheduleKind === 'MONTHLY_DAY' ? '00:00' : '09:00')
-      scheduledAt = toUtcInstant(asLocalDate(input.localDate), asLocalTime(time), settings.utcOffsetMinutes)
+      const time =
+        input.localTime.trim() || (schedule.scheduleKind === 'MONTHLY_DAY' ? '00:00' : '09:00')
+      scheduledAt = toUtcInstant(
+        asLocalDate(input.localDate),
+        asLocalTime(time),
+        settings.utcOffsetMinutes,
+      )
     }
-    await createCampaign({
+    if (
+      endDate &&
+      scheduledAt &&
+      endDate < fromUtcInstant(scheduledAt, settings.utcOffsetMinutes).localDate
+    )
+      return { ok: false as const, message: 'تاریخ پایان پیش از شروع برنامه است.' }
+    const write = input.draftId ? updateCampaign : createCampaign
+    await write({
+      campaignId: input.draftId ?? '',
       tx,
       ctx,
       now,
@@ -309,7 +349,10 @@ export async function createCampaignAction(
         scheduleKind: parsed.value.scheduleKind,
         scheduledAt,
         scheduledTime: parsed.value.scheduledTime,
-        isRecurring: input.isRecurring,
+        isRecurring: parsed.value.scheduleKind !== 'ONE_TIME',
+        oncePerRecipient: input.oncePerRecipient === true,
+        repeatDays,
+        endDate,
         dailyCap: parsed.value.dailyCap,
       },
     })
@@ -440,7 +483,8 @@ interface ParsedSchedule {
 }
 
 /** One action's pre-scope outcome: either the parsed schedule or the sentence the form reads. */
-type Parsed<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly message: string }
+type Parsed<T> =
+  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly message: string }
 
 /**
  * Turns the form's date and time into the instant and the `HH:mm` the module's contract
@@ -448,8 +492,14 @@ type Parsed<T> = { readonly ok: true; readonly value: T } | { readonly ok: false
  */
 function parseSchedule(input: CampaignFormInput): Parsed<ParsedSchedule> {
   const dailyCap = input.dailyCap.trim()
-  const parsedCap = dailyCap === '' ? null : Number.parseInt(dailyCap, 10)
-  if (dailyCap !== '' && (parsedCap === null || Number.isNaN(parsedCap))) {
+  const parsedCap = dailyCap === '' ? null : Number(dailyCap)
+  if (
+    dailyCap !== '' &&
+    (parsedCap === null ||
+      !Number.isSafeInteger(parsedCap) ||
+      parsedCap < 1 ||
+      parsedCap > 2147483647)
+  ) {
     return { ok: false, message: CAMPAIGNS_PAGE.builder.validation.dailyCap }
   }
 
@@ -492,7 +542,7 @@ function parseSchedule(input: CampaignFormInput): Parsed<ParsedSchedule> {
     value: {
       scheduleKind: 'ONE_TIME',
       scheduledAt: toUtcInstant(asLocalDate(input.localDate), asLocalTime(time)),
-      scheduledTime: null,
+      scheduledTime: asLocalTime(time),
       dailyCap: parsedCap,
     },
   }

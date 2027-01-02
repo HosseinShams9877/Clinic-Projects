@@ -1,3 +1,7 @@
+import { operationGate } from '@/app/_operations/catalog'
+import { restricted } from '@/app/_operations/permissions'
+import { can } from '@/modules/roles-permissions'
+import { QuickDetails } from '@/app/_customers/quick-details'
 import { ui as panelCopy } from '@/app/_panel-view/catalog'
 import { ui } from '@/app/_panel-view/catalog'
 /**
@@ -92,6 +96,46 @@ export default async function ServicesPage({
   const category = asString(params[SERVICE_CATEGORY_PARAM])
   const page = pageFromParam(params.page)
 
+  const gate = operationGate(session.panel, 'inventory')
+  const showStock =
+    (!gate || can(session.permissions, gate)) && !(await restricted(session)).includes('inventory')
+  const resources =
+    session.permissions.clinicId && !(await restricted(session)).includes('resources')
+      ? await runInTenantScope(session.permissions, prisma(), (tx) =>
+          tx.operationRecord
+            .findMany({
+              where: {
+                tenantId: session.tenantId,
+                scope: session.permissions.clinicId!,
+                area: 'resources',
+                kind: 'resource',
+              },
+              select: { ref: true, payload: true },
+            })
+            .then((rows) =>
+              rows.map((r) => ({ id: r.ref, name: String(JSON.parse(r.payload).name) })),
+            ),
+        )
+      : []
+  const stock =
+    showStock && session.permissions.clinicId
+      ? await runInTenantScope(session.permissions, prisma(), (tx) =>
+          tx.operationRecord.findMany({
+            where: {
+              tenantId: session.tenantId,
+              scope: session.permissions.clinicId!,
+              area: 'inventory',
+              kind: { in: ['template', 'item'] },
+            },
+            select: { ref: true, kind: true, payload: true },
+          }),
+        )
+      : []
+  const records = stock.map((r) => ({
+    ...r,
+    data: JSON.parse(r.payload) as Record<string, string>,
+  }))
+  const items = new Map(records.filter((r) => r.kind === 'item').map((r) => [r.ref, r.data]))
   const data = await runInTenantScope(session.permissions, prisma(), (tx) =>
     loadServicesCatalogue({ tx, ctx: session.permissions }),
   )
@@ -107,9 +151,11 @@ export default async function ServicesPage({
     count: data.rows.filter((row) => row.category === value).length,
   }))
 
+  const recurring = params.recurring === '1'
   const needle = query.trim().toLowerCase()
   const visible = data.rows.filter(
     (row) =>
+      (!recurring || row.defaultSessions > 1) &&
       (category === '' || row.category === category) &&
       (needle === '' || row.name.toLowerCase().includes(needle)),
   )
@@ -126,6 +172,7 @@ export default async function ServicesPage({
   /** The href for a page, which keeps the category and the query the URL names. */
   const pageHrefFor = (next: number): string => {
     const sp = new URLSearchParams()
+    if (recurring) sp.set('recurring', '1')
     if (category !== '') sp.set(SERVICE_CATEGORY_PARAM, category)
     if (query !== '') sp.set(SERVICE_QUERY_PARAM, query)
     if (next > 1) sp.set('page', String(next))
@@ -135,20 +182,26 @@ export default async function ServicesPage({
   const activeCount = data.rows.filter((row) => row.isActive).length
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+    <div className="flex min-w-0 flex-col gap-4">
+      <div className="v26-heading">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-bold text-ink">{SERVICES_PAGE.title}</h1>
           <a href={'/' + session.panel + '/operations/inventory'} className="text-sm text-brand">
             {shortcuts.service}
           </a>
           <p className="text-sm text-ink-2">
-            {ui.servicesHint} · {`${toPersianDigits(data.rows.length)} ${ADMIN_SERVICES.subDefined} · ${toPersianDigits(
+            {ui.servicesHint} ·{' '}
+            {`${toPersianDigits(data.rows.length)} ${ADMIN_SERVICES.subDefined} · ${toPersianDigits(
               activeCount,
             )} ${ADMIN_SERVICES.subActive}`}
           </p>
         </div>
-        <NewServiceDialog />
+        <div className="flex flex-wrap gap-2">
+          <a className="v26-secondary" href={recurring ? BASE_PATH : BASE_PATH + '?recurring=1'}>
+            {recurring ? 'همه خدمات' : 'خدمات دوره‌ای'}
+          </a>
+          <NewServiceDialog resources={resources} />
+        </div>
       </div>
 
       <div className="flex flex-col-reverse gap-3">
@@ -165,13 +218,14 @@ export default async function ServicesPage({
           {SERVICES_PAGE.empty}
         </p>
       ) : (
-        <section className="flex flex-col rounded-lg border border-line bg-surface">
+        <section className="v26-box min-w-0">
           <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-sm">
+            <table className="v26-table">
               <caption className="sr-only">{SERVICES_PAGE.title}</caption>
               <thead>
                 <tr className="border-b border-line bg-surface-2 text-ink-3">
-                  <Th>{panelCopy.serviceCategory}</Th>
+                  <Th>خدمت</Th>
+                  <Th>دسته</Th>
                   <Th align="end">{SERVICES_PAGE.columns.price}</Th>
                   <Th align="end">{SERVICES_PAGE.columns.duration}</Th>
 
@@ -183,10 +237,8 @@ export default async function ServicesPage({
               <tbody>
                 {slice.map((row) => (
                   <tr key={row.id} className="border-b border-line align-top last:border-b-0">
-                    <td className="px-4 py-3 font-semibold text-ink">
-                      {row.name}
-                      <small className="block text-ink-3">{categoryLabel(row.category)}</small>
-                    </td>
+                    <td className="px-4 py-3 font-semibold text-ink">{row.name}</td>
+                    <td>{categoryLabel(row.category)}</td>
                     <td className="px-4 py-3 text-end font-semibold text-ink tabular-nums">
                       {formatMoney(row.price)}
                       <small className="block text-ink-3">
@@ -207,9 +259,41 @@ export default async function ServicesPage({
                     </td>
                     <td className="px-4 py-3">
                       <StatusBadge active={row.isActive} />
+                      <small className="block">
+                        {row.bookingCalendar && JSON.parse(row.bookingCalendar).kind !== 'ordinary'
+                          ? 'خاص'
+                          : 'عادی'}{' '}
+                        · {formatNumber(row.defaultSessions)} جلسه
+                      </small>
                     </td>
                     <td className="px-4 py-3">
-                      <ServiceRowActions service={row} doctorOptions={data.doctorOptions} />
+                      {showStock && (
+                        <QuickDetails title={row.name} label="اقلام مصرفی">
+                          <ul>
+                            {records
+                              .filter((r) => r.kind === 'template' && r.data.service === row.id)
+                              .map((r) => {
+                                const item = items.get(r.data.item!)
+                                return (
+                                  <li className="py-2" key={r.ref}>
+                                    {item?.name} · {r.data.quantity} {item?.unit}
+                                  </li>
+                                )
+                              })}
+                          </ul>
+                          <a
+                            className="v26-secondary"
+                            href={'/' + session.panel + '/operations/inventory'}
+                          >
+                            مشاهده الگوی مصرف در انبار
+                          </a>
+                        </QuickDetails>
+                      )}
+                      <ServiceRowActions
+                        resources={resources}
+                        service={row}
+                        doctorOptions={data.doctorOptions}
+                      />
                     </td>
                   </tr>
                 ))}

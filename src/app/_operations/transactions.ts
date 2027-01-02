@@ -71,7 +71,7 @@ export function createKinds(s: Store) {
         (k) => s.panel === 'admin' || !['lock', 'policy', 'shift', 'layout'].includes(k),
       )
 }
-export async function change(s: Store, form: FormData) {
+export async function change(s: Store, form: FormData, expected?: ReadonlyMap<string, string>) {
   const { panel, area, today, time, save, list, get, find } = s
   const action = String(form.get('action'))
   const kind = String(form.get('kind'))
@@ -251,6 +251,7 @@ export async function change(s: Store, form: FormData) {
         const item = get('item', t.data.item!)
         check(item.enabled === copy.active)
         let need = Number(t.data.quantity)
+        if (need === 0) continue
         const batches = list('batch')
           .filter(
             (r) =>
@@ -276,7 +277,7 @@ export async function change(s: Store, form: FormData) {
             after,
             quantity: String(n),
             total: String(round(n * Number(b.data.cost))),
-            expected: t.data.quantity!,
+            expected: expected?.get(t.data.item!) ?? t.data.quantity!,
           }
           await save('batch', b.ref, { ...b.data, quantity: after })
           await save('consume', randomUUID(), record)

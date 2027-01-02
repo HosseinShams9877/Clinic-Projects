@@ -52,6 +52,7 @@ const SERVICE_SELECT = {
   depositAmount: true,
   durationMinutes: true,
   defaultSessions: true,
+  bookingCalendar: true,
   defaultIntervalDays: true,
   isActive: true,
   showPriceOnSite: true,
@@ -69,6 +70,7 @@ export interface ServiceRow {
   readonly depositAmount: bigint
   readonly durationMinutes: number
   readonly defaultSessions: number
+  readonly bookingCalendar?: string | null
   readonly defaultIntervalDays: number
   readonly isActive: boolean
   readonly showPriceOnSite: boolean
@@ -111,6 +113,7 @@ export async function createService(args: {
   readonly depositAmount?: bigint
   readonly durationMinutes: number
   readonly defaultSessions?: number
+  readonly bookingCalendar?: string | null
   readonly defaultIntervalDays?: number
   readonly showPriceOnSite?: boolean
 }): Promise<ServiceRow> {
@@ -118,11 +121,7 @@ export async function createService(args: {
 
   const name = args.name.trim()
   if (name === '') {
-    throw serviceValidationError(
-      `A service name must not be blank.`,
-      'service.nameRequired',
-      {},
-    )
+    throw serviceValidationError(`A service name must not be blank.`, 'service.nameRequired', {})
   }
 
   const created = await createWithUniqueGuard(args.tx, args.ctx.tenantId, () =>
@@ -136,6 +135,7 @@ export async function createService(args: {
         depositAmount: args.depositAmount ?? 0n,
         durationMinutes: args.durationMinutes,
         defaultSessions: args.defaultSessions ?? 1,
+        bookingCalendar: args.bookingCalendar,
         defaultIntervalDays: args.defaultIntervalDays ?? 0,
         showPriceOnSite: args.showPriceOnSite ?? false,
       },
@@ -169,6 +169,7 @@ export async function updateService(args: {
   readonly depositAmount?: bigint
   readonly durationMinutes?: number
   readonly defaultSessions?: number
+  readonly bookingCalendar?: string | null
   readonly defaultIntervalDays?: number
   readonly showPriceOnSite?: boolean
 }): Promise<ServiceRow> {
@@ -191,6 +192,7 @@ export async function updateService(args: {
         depositAmount: args.depositAmount,
         durationMinutes: args.durationMinutes,
         defaultSessions: args.defaultSessions,
+        bookingCalendar: args.bookingCalendar,
         defaultIntervalDays: args.defaultIntervalDays,
         showPriceOnSite: args.showPriceOnSite,
       },
@@ -351,6 +353,7 @@ function asServiceRow(row: ServiceSelectRow): ServiceRow {
     depositAmount: row.depositAmount,
     durationMinutes: row.durationMinutes,
     defaultSessions: row.defaultSessions,
+    bookingCalendar: row.bookingCalendar,
     defaultIntervalDays: row.defaultIntervalDays,
     isActive: row.isActive,
     showPriceOnSite: row.showPriceOnSite,
@@ -369,6 +372,7 @@ type ServiceSelectRow = {
   readonly depositAmount: bigint
   readonly durationMinutes: number
   readonly defaultSessions: number
+  readonly bookingCalendar?: string | null
   readonly defaultIntervalDays: number
   readonly isActive: boolean
   readonly showPriceOnSite: boolean

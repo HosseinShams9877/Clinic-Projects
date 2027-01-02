@@ -6,6 +6,7 @@ type Visit = {
   localTime: string
   service: { name: string } | null
   doctor: { firstName: string; lastName: string | null }
+  serviceOutcome?: string | null
   status: string
   cycleId: string | null
   durationMinutes: number
@@ -20,7 +21,10 @@ export function VisitHistory({ rows, active }: { rows: readonly Visit[]; active:
     service: r.service?.name ?? '—',
     doctor: [r.doctor.firstName, r.doctor.lastName].filter(Boolean).join(' '),
     status:
-      APPOINTMENT_STATUS_LABELS[r.status as keyof typeof APPOINTMENT_STATUS_LABELS] ?? r.status,
+      r.serviceOutcome === 'NOT_DONE'
+        ? 'حاضر · انجام نشد'
+        : (APPOINTMENT_STATUS_LABELS[r.status as keyof typeof APPOINTMENT_STATUS_LABELS] ??
+          r.status),
     duration: r.durationMinutes,
     price: r.priceAtBooking,
     session: 0,

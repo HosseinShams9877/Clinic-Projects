@@ -95,6 +95,8 @@ export interface CampaignWorkspaceProps {
   /** The wizard's own chrome, from the admin page's catalog. */
   readonly chrome: BuilderChrome
   /** Whether the URL's `?new=1` already opened the wizard. */
+  readonly templates?: { channel: string; text: string }[]
+  readonly draft?: AssistantProposal | null
   readonly openFromUrl: boolean
   /** The type the URL's `?type=` preselected, or `null` when it names none. */
   readonly presetTypeFromUrl: string | null
@@ -121,6 +123,8 @@ export function CampaignWorkspace({
   lowConfidenceHint,
   chrome,
   openFromUrl,
+  templates,
+  draft,
   presetTypeFromUrl,
   closeHref,
 }: CampaignWorkspaceProps) {
@@ -171,6 +175,7 @@ export function CampaignWorkspace({
 
       {open.kind === 'closed' ? null : (
         <CampaignBuilder
+          templates={templates}
           key={open.kind}
           groups={groups}
           typeOptions={typeOptions}
@@ -178,7 +183,9 @@ export function CampaignWorkspace({
           lowConfidenceHint={lowConfidenceHint}
           chrome={chrome}
           presetType={open.kind === 'proposal' ? null : open.type}
-          presetProposal={open.kind === 'proposal' ? open.proposal : null}
+          presetProposal={
+            open.kind === 'proposal' ? open.proposal : open.kind === 'url' ? (draft ?? null) : null
+          }
           onClose={() => {
             if (open.kind === 'url') router.replace(closeHref)
             setOpen({ kind: 'closed' })
@@ -240,13 +247,13 @@ function AssistantCard({
   const typeLabel =
     proposal === null || proposal.type === null
       ? null
-      : typeOptions.find((option) => option.value === proposal.type)?.label ?? null
+      : (typeOptions.find((option) => option.value === proposal.type)?.label ?? null)
   const groupLabel =
     proposal === null || proposal.audienceGroupId === null
       ? null
-      : groups.find((option) => option.id === proposal.audienceGroupId)?.name ?? null
+      : (groups.find((option) => option.id === proposal.audienceGroupId)?.name ?? null)
   const conversion =
-    proposal === null || proposal.type === null ? null : conversionsByType[proposal.type] ?? null
+    proposal === null || proposal.type === null ? null : (conversionsByType[proposal.type] ?? null)
 
   return (
     <section
@@ -445,7 +452,9 @@ function ConversionTile({ conversion }: { readonly conversion: number | null }) 
       <span className="flex min-w-0 flex-col">
         <span className="text-xs text-ink-3">{ADMIN_CAMPAIGNS.assistant.conversion}</span>
         <span className="text-lg font-bold text-ink tabular-nums">
-          {conversion === null ? ADMIN_CAMPAIGNS.assistant.conversionNone : formatPercent(conversion)}
+          {conversion === null
+            ? ADMIN_CAMPAIGNS.assistant.conversionNone
+            : formatPercent(conversion)}
         </span>
       </span>
     </div>

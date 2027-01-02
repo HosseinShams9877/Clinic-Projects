@@ -20,7 +20,7 @@ import {
   INJECTION_UNITS,
   isMember,
 } from '@/core/constants'
-import { requirePermission } from '@/modules/roles-permissions'
+import { can, requirePermission } from '@/modules/roles-permissions'
 
 import type { InjectionsMessageKey } from '../catalog'
 import type { CreateInjectionInput, InjectionRow } from '../types'
@@ -54,25 +54,49 @@ export async function recordInjection(args: {
   }
 
   const customer = await args.tx.customer.findFirst({
-    where: { id: args.input.customerId, tenantId: args.ctx.tenantId },
+    where: {
+      id: args.input.customerId,
+      tenantId: args.ctx.tenantId,
+      primaryDoctorId: can(args.ctx, 'view_all_customers') ? undefined : args.ctx.userId,
+    },
     select: { id: true },
   })
   if (customer === null) {
-    throw new NotFoundError(
-      `Customer ${args.input.customerId} was not found in this tenant.`,
-      {
-        messageKey: 'injection.customerNotFound' satisfies InjectionsMessageKey,
-        detail: { customerId: args.input.customerId },
-      },
-    )
+    throw new NotFoundError(`Customer ${args.input.customerId} was not found in this tenant.`, {
+      messageKey: 'injection.customerNotFound' satisfies InjectionsMessageKey,
+      detail: { customerId: args.input.customerId },
+    })
   }
 
+  const { pointX, pointY, appointmentId } = args.input
+  if (
+    (pointX == null) !== (pointY == null) ||
+    [pointX, pointY].some((v) => v != null && (!Number.isFinite(v) || v < 0 || v > 1))
+  ) {
+    throw new DomainError('Invalid face coordinates', { messageKey: 'injection.illegalValue' })
+  }
+  if (
+    appointmentId != null &&
+    !(await args.tx.appointment.findFirst({
+      where: {
+        id: appointmentId,
+        tenantId: args.ctx.tenantId,
+        customerId: args.input.customerId,
+        clinicId: args.ctx.clinicId ?? undefined,
+        isSlotBlock: false,
+      },
+      select: { id: true },
+    }))
+  )
+    throw new DomainError('Invalid appointment', { messageKey: 'injection.illegalValue' })
   const row = await args.tx.injectionRecord.create({
     data: {
       tenantId: args.ctx.tenantId,
       customerId: args.input.customerId,
       appointmentId: args.input.appointmentId ?? null, // 👈 این خط اضافه شد
       doctorId: args.ctx.userId,
+      pointX,
+      pointY,
       area: args.input.area,
       material: args.input.material,
       brand: args.input.brand ?? null,
@@ -97,6 +121,8 @@ export async function recordInjection(args: {
       row.doctor.lastName === ''
         ? row.doctor.firstName
         : `${row.doctor.firstName} ${row.doctor.lastName}`,
+    pointX: row.pointX,
+    pointY: row.pointY,
     area: row.area,
     material: row.material,
     brand: row.brand,

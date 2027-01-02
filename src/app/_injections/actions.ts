@@ -1,5 +1,7 @@
 'use server'
 
+import { toUtcInstant, asLocalDate, asLocalTime } from '@/core/localization'
+import { readUtcOffsetMinutes } from '@/modules/cycles/lib/settings'
 import { revalidatePath } from 'next/cache'
 import { INJECTION_TAB } from './catalog'
 import { prisma, runInTenantScope } from '@/core/db'
@@ -9,12 +11,13 @@ import { recordInjection } from '@/modules/injections'
 import { resolveStaffPanel } from '@/app/_shell/session'
 
 export type InjectionActionResult =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly message: string }
+  { readonly ok: true } | { readonly ok: false; readonly message: string }
 
 export interface InjectionInput {
   readonly customerId: string
   readonly appointmentId?: string // 👈 فیلد جدید
+  readonly pointX?: number | null
+  readonly pointY?: number | null
   readonly area: string
   readonly material: string
   readonly brand?: string
@@ -36,13 +39,19 @@ export async function createInjectionAction(
   try {
     await runInTenantScope(session.permissions, prisma(), async (tx) => {
       // 👈 تاریخ از خود جلسه گرفته میشه، ولی چون ممکنه بدون جلسه ثبت بشه، تاریخ رو با همون دیتای فرم ست میکنیم
-      const sessionAt = new Date(`${input.localDate}T00:00:00.000Z`)
+      const sessionAt = toUtcInstant(
+        asLocalDate(input.localDate),
+        asLocalTime('00:00'),
+        await readUtcOffsetMinutes(tx, session.tenantId),
+      )
       return recordInjection({
         tx,
         ctx: session.permissions,
         input: {
           customerId: input.customerId,
           appointmentId: input.appointmentId, // 👈 پاس دادن شناسه جلسه به دیتابیس
+          pointX: input.pointX,
+          pointY: input.pointY,
           area: input.area,
           material: input.material,
           brand: input.brand === '' ? undefined : input.brand,
@@ -58,7 +67,6 @@ export async function createInjectionAction(
       })
     })
   } catch (error: unknown) {
-    console.error('--- INJECTION ERROR ---', error)
     return { ok: false, message: injectionFailureMessage(error) }
   }
 

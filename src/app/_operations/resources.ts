@@ -104,6 +104,7 @@ export async function reserveResource(
   duration: number,
   appointment: string,
   actor: string,
+  replacing?: string,
 ) {
   if (!event.resource) return
   const where = { tenantId, scope, area: 'resources' }
@@ -125,7 +126,9 @@ export async function reserveResource(
     where: { ...where, kind: 'allocation' },
     select: { payload: true },
   })
-  const occupied = rows.map((r) => JSON.parse(r.payload) as Data)
+  const occupied = rows
+    .map((r) => JSON.parse(r.payload) as Data)
+    .filter((r) => !replacing || r.appointment !== replacing)
   await reconcileAllocations(tx, tenantId, scope, occupied)
   const d = {
     resource: event.resource,

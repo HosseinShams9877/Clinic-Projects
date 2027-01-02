@@ -1,3 +1,4 @@
+import { ProfileCourses } from '@/app/_panel-view/profile-courses'
 import { VisitHistory } from '@/app/_customers/visit-history'
 import { readDebtSettings } from '@/modules/debts'
 import { CustomerDocuments } from '@/app/_payments/customer-documents'
@@ -227,7 +228,7 @@ export default async function DoctorCustomerDetailPage({
         injectionsLabel={ADMIN_CUSTOMER_PROFILE.tabs.injections}
       />
 
-      {tab === 'history' && <VisitHistory rows={dbAppts} active={activeCycles.length} />}
+      {tab === 'history' && <><ProfileCourses session={session} customerId={id} rows={cycles} offset={utcOffsetMinutes}/><VisitHistory rows={dbAppts} active={activeCycles.length} /></>}
       {tab === 'injections' && (
         <div className="w-full min-w-0">
           <InjectionTab

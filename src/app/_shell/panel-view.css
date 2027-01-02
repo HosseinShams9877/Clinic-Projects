@@ -438,3 +438,39 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Shared session forms must fit the profile column as well as full pages. */
+.v26-course-grid > section {
+  container-type: inline-size;
+  min-width: 0;
+}
+.v26-course-grid > section > section > .grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
+  align-items: end;
+}
+.v26-course-grid label,
+.v26-course-grid .v26-control {
+  min-width: 0;
+  font-size: 0.875rem;
+}
+.v26-course-grid details[open] {
+  white-space: normal;
+  min-width: 170px;
+}
+.panel-content .v26-heading > a,
+.panel-content .v26-heading > button {
+  align-self: center;
+}
+@media (max-width: 640px) {
+  .panel-content .v26-heading {
+    gap: 0.65rem;
+    flex-wrap: wrap;
+  }
+  .panel-content .v26-tabs {
+    overflow-x: auto;
+    max-width: 100%;
+  }
+  .panel-content .v26-tabs > :is(a, button) {
+    min-width: max-content;
+  }
+}

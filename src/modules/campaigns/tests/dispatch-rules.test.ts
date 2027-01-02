@@ -51,7 +51,15 @@ import type { PrismaClient } from '@prisma/client'
 
 import { ensureBuiltInGroups } from '@/modules/audience-groups'
 import { recordConsent } from '@/modules/customers'
-import { approveAndScheduleCampaign, campaignResultsForList, createCampaign, dispatchDueCampaigns, retryCampaignDelivery, submitCampaignForApproval, type CampaignInput } from '@/modules/campaigns'
+import {
+  approveAndScheduleCampaign,
+  campaignResultsForList,
+  createCampaign,
+  dispatchDueCampaigns,
+  retryCampaignDelivery,
+  submitCampaignForApproval,
+  type CampaignInput,
+} from '@/modules/campaigns'
 import { deliverCampaignSms, type CampaignSmsGateway } from '@/modules/messages'
 import type { TransactionClient } from '@/core/db/scope'
 import { pollOnce } from '@/worker/loop'
@@ -483,17 +491,43 @@ describe('the four send rules the dispatch keeps', () => {
     expect(outcome?.suppressed).toBe(0)
 
     const queued = await ledger('QUEUED')
-    expect(queued.map((row) => row.customerId).sort()).toEqual([
-      CUSTOMER_A,
-      CUSTOMER_B,
-      CUSTOMER_C,
-    ])
+    expect(queued.map((row) => row.customerId).sort()).toEqual([CUSTOMER_A, CUSTOMER_B, CUSTOMER_C])
     expect(queued[0]!.sentAt).toBeNull()
     expect(queued[0]!.status).toBe('QUEUED')
   })
 })
 
 describe('the recurring schedule', () => {
+  it('closes an expired schedule before producing any sends', async () => {
+    await consent(CUSTOMER_A)
+    await activeCampaign({
+      scheduleKind: CampaignScheduleKind.DailyAt,
+      scheduledTime: '09:00',
+      isRecurring: true,
+    })
+    await unscoped.campaign.update({ where: { id: CAMPAIGN_ID }, data: { endDate: '1404-12-28' } })
+    await dispatch()
+    expect(await ledger()).toHaveLength(0)
+    expect((await unscoped.campaign.findUniqueOrThrow({ where: { id: CAMPAIGN_ID } })).status).toBe(
+      CampaignStatus.Finished,
+    )
+  })
+
+  it('keeps a three day schedule anchored at the original day', async () => {
+    await consent(CUSTOMER_A)
+    await activeCampaign({
+      scheduleKind: CampaignScheduleKind.DailyAt,
+      scheduledTime: '09:00',
+      isRecurring: true,
+      scheduledAt: new Date('2026-10-05T05:30:00Z'),
+    })
+    await unscoped.campaign.update({ where: { id: CAMPAIGN_ID }, data: { repeatDays: 3 } })
+    await dispatch()
+    expect(
+      (await unscoped.campaign.findUniqueOrThrow({ where: { id: CAMPAIGN_ID } })).scheduledAt,
+    ).toEqual(new Date('2026-10-08T05:30:00Z'))
+  })
+
   it('locks the period: a re-tick at the same clock writes nothing at all — not even the refusals again', async () => {
     await consent(CUSTOMER_A)
     await activeCampaign({
@@ -548,7 +582,10 @@ describe('the recurring schedule', () => {
 
     // Day ۰: the run delivers and advances.
     await dispatch()
-    await unscoped.messageSend.updateMany({ where: { campaignId: CAMPAIGN_ID }, data: { status: 'SENT', sentAt: NOW } })
+    await unscoped.messageSend.updateMany({
+      where: { campaignId: CAMPAIGN_ID },
+      data: { status: 'SENT', sentAt: NOW },
+    })
     expect(await ledger('SENT')).toHaveLength(1)
 
     // Day ۱: a new period by the clock, but the ledger's period key still holds —
@@ -607,14 +644,22 @@ describe('campaign delivery worker', () => {
     const campaign = await createCampaign({ tx: unscoped as never, ctx, input: input(), now: NOW })
     await consent(CUSTOMER_A)
     await submitCampaignForApproval({ tx: unscoped as never, ctx, campaignId: campaign.id })
-    await unscoped.$transaction((tx) => approveAndScheduleCampaign({ tx, ctx, campaignId: campaign.id, now: NOW }))
+    await unscoped.$transaction((tx) =>
+      approveAndScheduleCampaign({ tx, ctx, campaignId: campaign.id, now: NOW }),
+    )
 
-    expect(await unscoped.campaign.findUnique({ where: { id: campaign.id } }))
-      .toMatchObject({ status: 'ACTIVE', approvedAt: NOW })
-    expect(await unscoped.jobQueue.findFirst({ where: { tenantId: TENANT_ID, kind: 'campaigns.dispatch' } }))
-      .toMatchObject({ status: 'pending', runAt: NOW })
+    expect(await unscoped.campaign.findUnique({ where: { id: campaign.id } })).toMatchObject({
+      status: 'ACTIVE',
+      approvedAt: NOW,
+    })
+    expect(
+      await unscoped.jobQueue.findFirst({
+        where: { tenantId: TENANT_ID, kind: 'campaigns.dispatch' },
+      }),
+    ).toMatchObject({ status: 'pending', runAt: NOW })
 
-    const send = vi.fn<CampaignSmsGateway['send']>()
+    const send = vi
+      .fn<CampaignSmsGateway['send']>()
       .mockResolvedValue({ status: 'SENT', providerMessageId: '55', error: null })
     const sweep = await pollOnce({
       client: database.client,
@@ -625,18 +670,40 @@ describe('campaign delivery worker', () => {
       workerId: 'test-campaign-worker',
       multiTenant: true,
       logger: createLogger({ level: 'error', runId: 'test', writer: () => undefined }),
-      campaignSms: { gateway: { send, status: async () => new Map(), reconcile: async () => undefined }, cursors: new Map() },
+      campaignSms: {
+        gateway: { send, status: async () => new Map(), reconcile: async () => undefined },
+        cursors: new Map(),
+      },
     })
     expect(sweep).toMatchObject({ done: 1, failed: 0, errored: 0 })
     expect(send).toHaveBeenCalledTimes(1)
-    expect(await unscoped.messageSend.findFirst({
-      where: { campaignId: campaign.id, status: 'SENT' },
-    })).toMatchObject({ providerMessageId: '55', sentAt: NOW })
-    expect(await campaignResultsForList(unscoped as never, TENANT_ID, ['empty-campaign', campaign.id]))
-      .toEqual([
-        { campaignId: 'empty-campaign', total: 0, sent: 0, queued: 0, suppressed: 0, failed: 0, resultingAppointments: 0 },
-        { campaignId: campaign.id, total: 3, sent: 1, queued: 0, suppressed: 2, failed: 0, resultingAppointments: 0 },
-      ])
+    expect(
+      await unscoped.messageSend.findFirst({
+        where: { campaignId: campaign.id, status: 'SENT' },
+      }),
+    ).toMatchObject({ providerMessageId: '55', sentAt: NOW })
+    expect(
+      await campaignResultsForList(unscoped as never, TENANT_ID, ['empty-campaign', campaign.id]),
+    ).toEqual([
+      {
+        campaignId: 'empty-campaign',
+        total: 0,
+        sent: 0,
+        queued: 0,
+        suppressed: 0,
+        failed: 0,
+        resultingAppointments: 0,
+      },
+      {
+        campaignId: campaign.id,
+        total: 3,
+        sent: 1,
+        queued: 0,
+        suppressed: 2,
+        failed: 0,
+        resultingAppointments: 0,
+      },
+    ])
   })
 
   it('suppresses a staged SMS when consent is revoked before the worker sends', async () => {
@@ -649,8 +716,11 @@ describe('campaign delivery worker', () => {
     await runDelivery(send)
 
     expect(send).not.toHaveBeenCalled()
-    expect((await ledger()).find((row) => row.customerId === CUSTOMER_A))
-      .toMatchObject({ status: 'SUPPRESSED', suppressedReason: 'NO_CONSENT', sentAt: null })
+    expect((await ledger()).find((row) => row.customerId === CUSTOMER_A)).toMatchObject({
+      status: 'SUPPRESSED',
+      suppressedReason: 'NO_CONSENT',
+      sentAt: null,
+    })
   })
 
   it('requeues a definitive failure once, never resends an accepted request, and records provider confirmation', async () => {
@@ -658,19 +728,25 @@ describe('campaign delivery worker', () => {
     await consent(CUSTOMER_A)
     await activeCampaign({})
     await dispatch()
-    const send = vi.fn<CampaignSmsGateway['send']>()
+    const send = vi
+      .fn<CampaignSmsGateway['send']>()
       .mockResolvedValueOnce({ status: 'FAILED', providerMessageId: null, error: 'SMS_API_418' })
       .mockResolvedValueOnce({ status: 'SUBMITTED', providerMessageId: '55', error: null })
     await runDelivery(send)
     expect((await ledger('FAILED'))[0]).toMatchObject({ error: 'SMS_API_418', sentAt: null })
-    await expect(retryCampaignDelivery({ tx: unscoped as never, ctx, now: NOW })).resolves.toMatchObject({ messages: 1 })
-    await expect(retryCampaignDelivery({ tx: unscoped as never, ctx, now: NOW })).resolves.toMatchObject({ messages: 0 })
+    await expect(
+      retryCampaignDelivery({ tx: unscoped as never, ctx, now: NOW }),
+    ).resolves.toMatchObject({ messages: 1 })
+    await expect(
+      retryCampaignDelivery({ tx: unscoped as never, ctx, now: NOW }),
+    ).resolves.toMatchObject({ messages: 0 })
     await runDelivery(send)
     expect((await ledger('SUBMITTED'))[0]).toMatchObject({ providerMessageId: '55', sentAt: null })
 
-    await runDelivery(send, async () => new Map([
-      ['55', { status: 'DELIVERED', providerMessageId: '55', error: null }],
-    ]))
+    await runDelivery(
+      send,
+      async () => new Map([['55', { status: 'DELIVERED', providerMessageId: '55', error: null }]]),
+    )
     expect(send).toHaveBeenCalledTimes(2)
     expect((await ledger('DELIVERED'))[0]).toMatchObject({ sentAt: NOW })
   })
@@ -684,21 +760,30 @@ describe('campaign delivery worker', () => {
     const args = { tx: unscoped as never, ctx: managerContext(), now: NOW }
     await expect(retryCampaignDelivery(args)).resolves.toEqual({ messages: 0, job: true })
     await expect(retryCampaignDelivery(args)).resolves.toEqual({ messages: 0, job: false })
-    expect(await unscoped.jobQueue.findMany({ where: { status: 'pending' }, select: { kind: true } }))
-      .toEqual([{ kind: 'campaigns.dispatch' }])
+    expect(
+      await unscoped.jobQueue.findMany({ where: { status: 'pending' }, select: { kind: true } }),
+    ).toEqual([{ kind: 'campaigns.dispatch' }])
   })
 
   it('keeps an uncertain send out of bulk retry and reconciles without repeating it', async () => {
     await consent(CUSTOMER_A)
     await activeCampaign({})
     await dispatch()
-    const send = vi.fn<CampaignSmsGateway['send']>()
-      .mockResolvedValue({ status: 'UNKNOWN', providerMessageId: null, error: 'SMS_CONNECTION_UNKNOWN' })
+    const send = vi.fn<CampaignSmsGateway['send']>().mockResolvedValue({
+      status: 'UNKNOWN',
+      providerMessageId: null,
+      error: 'SMS_CONNECTION_UNKNOWN',
+    })
     await runDelivery(send)
     expect((await ledger('UNKNOWN'))[0]?.error).toMatch(/^SMS_CONNECTION_UNKNOWN:[0-9]+$/)
-    await expect(retryCampaignDelivery({ tx: unscoped as never, ctx: managerContext(), now: NOW }))
-      .resolves.toMatchObject({ messages: 0 })
-    await runDelivery(send, undefined, async () => ({ status: 'SENT', providerMessageId: '56', error: null }))
+    await expect(
+      retryCampaignDelivery({ tx: unscoped as never, ctx: managerContext(), now: NOW }),
+    ).resolves.toMatchObject({ messages: 0 })
+    await runDelivery(send, undefined, async () => ({
+      status: 'SENT',
+      providerMessageId: '56',
+      error: null,
+    }))
     expect((await ledger('SENT'))[0]).toMatchObject({ providerMessageId: '56', sentAt: NOW })
     expect(send).toHaveBeenCalledTimes(1)
   })

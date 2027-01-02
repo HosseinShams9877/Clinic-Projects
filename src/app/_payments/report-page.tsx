@@ -1,3 +1,4 @@
+import { formatMoney } from '@/core/localization'
 import { PAYMENT_METHOD_LABELS } from '@/modules/payments'
 import { ui as panelCopy } from '@/app/_panel-view/catalog'
 import { prisma, runInTenantReadScope } from '@/core/db'
@@ -24,6 +25,21 @@ export default async function ReportPage({
   const doctorId = session.panel === 'doctor' ? '' : asText(params.doctor)
   const requested = toLatinDigits(asText(params.month))
   const month = isValidLocalDate(requested + '-01') ? requested : undefined
+  const credit = await runInTenantReadScope(session.permissions, prisma(), (tx) =>
+    tx.treatmentCycle.aggregate({
+      where: {
+        tenantId: session.tenantId,
+        doctorId: session.panel === 'doctor' ? session.permissions.userId : doctorId || undefined,
+        customer: {
+          OR: [
+            { primaryClinicId: null },
+            { primaryClinicId: session.permissions.clinicId ?? undefined },
+          ],
+        },
+      },
+      _sum: { advanceRemaining: true },
+    }),
+  )
   const data = await runInTenantReadScope(session.permissions, prisma(), (tx) =>
     loadFinancialReportData({
       tx,
@@ -41,6 +57,12 @@ export default async function ReportPage({
       <header className="v26-heading">
         <h1>{panelCopy.report}</h1>
       </header>
+      {!!credit._sum.advanceRemaining && (
+        <aside className="v26-box flex flex-wrap justify-between">
+          <span>مانده فعلی پیش‌پرداخت دوره‌ها · هنوز به جلسه تخصیص نیافته</span>
+          <b>{formatMoney(credit._sum.advanceRemaining)}</b>
+        </aside>
+      )}
       <DebtsReportClient
         methodLabels={PAYMENT_METHOD_LABELS}
         costsPath={

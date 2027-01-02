@@ -28,12 +28,7 @@
  * approved would not be the count the campaign sent to.
  */
 
-import type {
-  CampaignScheduleKind,
-  CampaignStatus,
-  CampaignType,
-  Channel,
-} from '@/core/constants'
+import type { CampaignScheduleKind, CampaignStatus, CampaignType, Channel } from '@/core/constants'
 import type { TransactionClient } from '@/core/db/scope'
 
 import type { CampaignsMessageKey } from '../catalog'
@@ -58,6 +53,9 @@ export interface CampaignRow {
   readonly scheduledAt: Date | null
   /** The clinic-local time a `DAILY_AT` campaign sends at. */
   readonly scheduledTime: string | null
+  readonly oncePerRecipient?: boolean
+  readonly repeatDays?: number | null
+  readonly endDate?: string | null
   readonly dailyCap: number | null
   readonly status: CampaignStatus
   readonly sentCount: number
@@ -93,11 +91,7 @@ export interface DispatchOutcome {
 
 /** Why a due campaign sent to nobody, which the job reports and the page renders. */
 export type DispatchSkipReason =
-  | 'NOT_ACTIVE'
-  | 'NOT_APPROVED'
-  | 'GROUP_INACTIVE'
-  | 'AUDIENCE_EMPTY'
-  | 'ALREADY_SENT_THIS_PERIOD'
+  'NOT_ACTIVE' | 'NOT_APPROVED' | 'GROUP_INACTIVE' | 'AUDIENCE_EMPTY' | 'ALREADY_SENT_THIS_PERIOD'
 
 /** The module's public surface, as the registry types an override against it. */
 export interface CampaignsModule {
@@ -127,6 +121,9 @@ export interface CampaignInput {
   /** `HH:mm` for `DAILY_AT`, the day-of-month for `MONTHLY_DAY` carried on `scheduledAt`. */
   readonly scheduledTime: string | null
   readonly isRecurring: boolean
+  readonly oncePerRecipient?: boolean
+  readonly repeatDays?: number | null
+  readonly endDate?: string | null
   readonly dailyCap: number | null
 }
 

@@ -48,25 +48,38 @@ const POPUP_CUSTOMER_LIMIT = 100
  * recent ones, ordered by their last visit so the desk's own day is the top of the
  * list.
  */
-import {can} from '@/modules/roles-permissions'
+import { can } from '@/modules/roles-permissions'
 export async function loadPopupOptions(args: {
   readonly tx: TransactionClient
   readonly ctx: TenantContext
-}): Promise<{ readonly services: readonly ServiceOption[]; readonly customers: readonly CustomerOption[] }> {
+}): Promise<{
+  readonly services: readonly ServiceOption[]
+  readonly customers: readonly CustomerOption[]
+}> {
   const [services, customers] = await Promise.all([
     bookableServices({ tx: args.tx, ctx: args.ctx }),
-    !can(args.ctx,'manage_appointments')?[]:args.tx.customer.findMany({
-      where: { tenantId: args.ctx.tenantId, isActive: true,...(args.ctx.clinicId?{OR:[{primaryClinicId:null},{primaryClinicId:args.ctx.clinicId}]}:{}),...(!can(args.ctx,'view_all_customers')?{primaryDoctorId:args.ctx.userId}:{}) },
-      orderBy: { lastVisitAt: 'desc' },
-      take: POPUP_CUSTOMER_LIMIT,
-      select: { id: true, firstName: true, lastName: true, mobile: true, lastVisitAt: true },
-    }),
+    !can(args.ctx, 'manage_appointments')
+      ? []
+      : args.tx.customer.findMany({
+          where: {
+            tenantId: args.ctx.tenantId,
+            isActive: true,
+            ...(args.ctx.clinicId
+              ? { OR: [{ primaryClinicId: null }, { primaryClinicId: args.ctx.clinicId }] }
+              : {}),
+            ...(!can(args.ctx, 'view_all_customers') ? { primaryDoctorId: args.ctx.userId } : {}),
+          },
+          orderBy: { lastVisitAt: 'desc' },
+          take: POPUP_CUSTOMER_LIMIT,
+          select: { id: true, firstName: true, lastName: true, mobile: true, lastVisitAt: true },
+        }),
   ])
 
   return {
     services: services.map((service) => ({
       id: service.id,
       name: service.name,
+      bookingCalendar: service.bookingCalendar,
       durationMinutes: service.durationMinutes,
     })),
     customers: customers.map((customer) => ({

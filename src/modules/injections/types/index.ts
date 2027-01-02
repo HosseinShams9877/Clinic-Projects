@@ -18,6 +18,8 @@ export interface InjectionRow {
   readonly appointmentId: string | null
   readonly doctorId: string
   readonly doctorName: string
+  readonly pointX?: number | null
+  readonly pointY?: number | null
   readonly area: string
   readonly material: string
   readonly brand: string | null
@@ -48,6 +50,8 @@ export interface CreateInjectionInput {
   readonly customerId: string
   /** The appointment this injection is performed in, when the form picks one. */
   readonly appointmentId?: string | null
+  readonly pointX?: number | null
+  readonly pointY?: number | null
   readonly area: string
   readonly material: string
   readonly brand?: string

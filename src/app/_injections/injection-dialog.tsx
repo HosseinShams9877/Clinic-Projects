@@ -1,6 +1,7 @@
 // src/app/_injections/injection-dialog.tsx
 
 'use client'
+import { facePoint, type FacePoint } from './injection-map'
 
 import { useId, useState } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
@@ -18,7 +19,13 @@ import {
   INJECTION_UNITS,
   type InjectionArea,
 } from '@/core/constants'
-import { asLocalDate, todayLocalDate, type LocalDate, formatDate, dateToLocalDate } from '@/core/localization'
+import {
+  asLocalDate,
+  todayLocalDate,
+  type LocalDate,
+  formatDate,
+  dateToLocalDate,
+} from '@/core/localization'
 import { realClock } from '@/core/lib/clock'
 import {
   INJECTION_AREA_LABELS,
@@ -34,6 +41,9 @@ import { createInjectionAction, type InjectionActionResult, type InjectionInput 
 export interface InjectionDialogProps {
   readonly panel: 'reception' | 'doctor' | 'admin'
   readonly customerId: string
+  readonly spot?: FacePoint | null
+  readonly session?: string
+  readonly material?: string
   readonly defaultArea?: InjectionArea | null
   readonly open?: boolean
   readonly onOpenChange?: (open: boolean) => void
@@ -94,6 +104,9 @@ export function InjectionDialog(props: InjectionDialogProps) {
       panel={props.panel}
       customerId={props.customerId}
       defaultArea={props.defaultArea}
+      spot={props.spot}
+      session={props.session}
+      material={props.material}
       appointments={props.appointments} // 👈 پاس دادن نوبت‌ها
       onClose={handleClose}
       titleId={titleId}
@@ -105,12 +118,18 @@ function InjectionForm({
   panel,
   customerId,
   defaultArea,
+  spot,
+  session,
+  material,
   appointments,
   onClose,
   titleId,
 }: {
   readonly panel: 'reception' | 'doctor' | 'admin'
   readonly customerId: string
+  readonly spot?: FacePoint | null
+  readonly session?: string
+  readonly material?: string
   readonly defaultArea?: InjectionArea | null
   readonly appointments?: ReadonlyArray<{
     id: string
@@ -121,7 +140,12 @@ function InjectionForm({
   readonly onClose: () => void
   readonly titleId: string
 }) {
-  const [values, setValues] = useState<InjectionValues>(() => emptyValues(defaultArea, appointments))
+  const [position, setPosition] = useState(spot)
+  const [values, setValues] = useState<InjectionValues>(() => {
+    const selected = appointments?.find((a) => a.id === session)
+    const initial = emptyValues(defaultArea, selected ? [selected] : appointments)
+    return { ...initial, material: material || initial.material }
+  })
   const [result, setResult] = useState<InjectionActionResult | null>(null)
   const [pending, setPending] = useState(false)
 
@@ -130,6 +154,7 @@ function InjectionForm({
     const input: InjectionInput = {
       customerId,
       appointmentId: values.appointmentId === '' ? undefined : values.appointmentId, // 👈 پاس دادن شناسه
+      ...position,
       area: values.area,
       material: values.material,
       brand: values.brand,
@@ -179,28 +204,49 @@ function InjectionForm({
         </header>
 
         <div className="flex flex-col gap-4 p-5">
-          
-          {/* 👈 منوی انتخاب جلسه */}
+          <p className="text-sm text-ink-2">
+            برای ثبت یا اصلاح محل تزریق روی تصویر بزنید و ناحیه را تأیید کنید.
+          </p>
+          <svg
+            viewBox="400 85 650 900"
+            className="mx-auto w-40 cursor-crosshair"
+            onClick={(event) => setPosition(facePoint(event.currentTarget, event))}
+          >
+            <image href="/face-map.svg" x={400} y={85} width={650} height={900} />
+            {position && (
+              <circle
+                cx={400 + position.pointX * 650}
+                cy={85 + position.pointY * 900}
+                r={19}
+                fill="var(--brand-700)"
+                stroke="white"
+                strokeWidth={4}
+              />
+            )}
+          </svg>
           <Field label="جلسه مربوط به">
-  <select
-    className={CONTROL_CLASSES}
-    value={values.appointmentId}
-    onChange={(event) => {
-      const selectedId = event.target.value
-      const selectedAppt = appointments?.find(a => a.id === selectedId)
-      
-      setValues({ 
-        ...values, 
-        appointmentId: selectedId,
-        // 👈 وقتی نوبت رو عوض می‌کنی، تاریخ پایین هم همراهش عوض میشه
-        localDate: selectedAppt ? asLocalDate(selectedAppt.localDate) : todayLocalDate(realClock())
-      })
-    }}
-  >
+            <select
+              className={CONTROL_CLASSES}
+              value={values.appointmentId}
+              onChange={(event) => {
+                const selectedId = event.target.value
+                const selectedAppt = appointments?.find((a) => a.id === selectedId)
+
+                setValues({
+                  ...values,
+                  appointmentId: selectedId,
+                  // 👈 وقتی نوبت رو عوض می‌کنی، تاریخ پایین هم همراهش عوض میشه
+                  localDate: selectedAppt
+                    ? asLocalDate(selectedAppt.localDate)
+                    : todayLocalDate(realClock()),
+                })
+              }}
+            >
               <option value="">— بدون اتصال به جلسه —</option>
               {appointments?.map((appt) => (
                 <option key={appt.id} value={appt.id}>
-                  {formatDate(appt.localDate as LocalDate, 'short')} - {appt.localTime} ({appt.serviceName || 'ویزیت'})
+                  {formatDate(appt.localDate as LocalDate, 'short')} - {appt.localTime} (
+                  {appt.serviceName || 'ویزیت'})
                 </option>
               ))}
             </select>
@@ -363,7 +409,7 @@ function emptyValues(
 ): InjectionValues {
   // 👈 اگر نوبتی وجود داشت، تاریخ همون نوبت رو بذار
   const latestAppointment = appointments && appointments.length > 0 ? appointments[0] : null
-  
+
   return {
     appointmentId: latestAppointment ? latestAppointment.id : '',
     area: defaultArea ?? '',
@@ -376,11 +422,19 @@ function emptyValues(
     batchNumber: '',
     note: '',
     // 👈 تغییر اصلی: تاریخ پیش‌فرض همون تاریخ نوبت انتخاب‌شده باشه
-    localDate: latestAppointment ? asLocalDate(latestAppointment.localDate) : todayLocalDate(realClock()),
+    localDate: latestAppointment
+      ? asLocalDate(latestAppointment.localDate)
+      : todayLocalDate(realClock()),
   }
 }
 
-function Overlay({ children, onClose }: { readonly children: ReactNode; readonly onClose: () => void }) {
+function Overlay({
+  children,
+  onClose,
+}: {
+  readonly children: ReactNode
+  readonly onClose: () => void
+}) {
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 p-0 panel:items-center panel:p-6"

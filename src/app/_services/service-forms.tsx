@@ -54,6 +54,9 @@
  */
 
 'use client'
+import { JalaliDatePicker } from '@/core/components/date-picker'
+type Devices = { resources?: { id: string; name: string }[] }
+import { calendarFromForm, calendarInput } from '@/modules/services/lib/calendar'
 
 import { useId, useRef, useState, useTransition } from 'react'
 import type { ChangeEvent, FormEvent, MouseEvent, ReactNode } from 'react'
@@ -93,7 +96,7 @@ const CATEGORY_OPTIONS = Object.values(ServiceCategory).map((value) => ({
 /**
  * «افزودن خدمت» — the catalogue's one create, opened from the page's own header.
  */
-export function NewServiceDialog() {
+export function NewServiceDialog({ resources }: Devices) {
   const [open, setOpen] = useState(false)
   const [pending, startTransition] = useTransition()
   const [answer, setAnswer] = useState<FormAnswer | null>(null)
@@ -118,6 +121,7 @@ export function NewServiceDialog() {
       durationMinutes: asFormString(form, 'durationMinutes'),
       defaultSessions: asFormString(form, 'defaultSessions') || undefined,
       defaultIntervalDays: asFormString(form, 'defaultIntervalDays') || undefined,
+      bookingCalendar: calendarFromForm(new FormData(form)),
       showPriceOnSite: checked(form, 'showPriceOnSite'),
     }
     startTransition(async () => {
@@ -161,6 +165,7 @@ export function NewServiceDialog() {
             <TextInput name="name" />
           </Field>
 
+          <CalendarFields resources={resources} />
           <Field label={SERVICES_PAGE.new.category}>
             <CategorySelect />
           </Field>
@@ -213,7 +218,7 @@ const NEW_SERVICE_FORM_ID = 'new-service-form'
 /* ── The row's own five actions ────────────────────────────────────────────── */
 
 /** The row's own fields, as the dialogs read them back. */
-export interface ServiceRowActionsProps {
+export interface ServiceRowActionsProps extends Devices {
   readonly service: {
     readonly id: string
     readonly name: string
@@ -224,6 +229,7 @@ export interface ServiceRowActionsProps {
     readonly defaultSessions: number
     readonly defaultIntervalDays: number
     readonly isActive: boolean
+    readonly bookingCalendar?: string | null
     readonly showPriceOnSite: boolean
     readonly doctorIds: readonly string[]
     /** The service's own picture, as the storage module recorded it. */
@@ -234,7 +240,7 @@ export interface ServiceRowActionsProps {
   readonly doctorOptions: readonly { readonly value: string; readonly label: string }[]
 }
 
-export function ServiceRowActions({ service, doctorOptions }: ServiceRowActionsProps) {
+export function ServiceRowActions({ service, doctorOptions, resources }: ServiceRowActionsProps) {
   const [pending, startTransition] = useTransition()
   const [answer, setAnswer] = useState<FormAnswer | null>(null)
   const [editing, setEditing] = useState(false)
@@ -335,7 +341,12 @@ export function ServiceRowActions({ service, doctorOptions }: ServiceRowActionsP
             size="small"
             variant="primary"
             loading={pending}
-            onClick={() => run(() => activateServiceAction(service.id), () => {})}
+            onClick={() =>
+              run(
+                () => activateServiceAction(service.id),
+                () => {},
+              )
+            }
           >
             {SERVICES_PAGE.actions.activate}
           </Button>
@@ -350,6 +361,7 @@ export function ServiceRowActions({ service, doctorOptions }: ServiceRowActionsP
 
       {editing ? (
         <EditServiceDialog
+          resources={resources}
           service={service}
           onClose={() => setEditing(false)}
           onDone={(outcome) => {
@@ -397,10 +409,11 @@ export function ServiceRowActions({ service, doctorOptions }: ServiceRowActionsP
 /* ── The edit dialog ───────────────────────────────────────────────────────── */
 
 function EditServiceDialog({
+  resources,
   service,
   onClose,
   onDone,
-}: {
+}: Devices & {
   readonly service: ServiceRowActionsProps['service']
   readonly onClose: () => void
   readonly onDone: (outcome: ActionResult) => void
@@ -419,6 +432,7 @@ function EditServiceDialog({
       durationMinutes: asFormString(form, 'durationMinutes'),
       defaultSessions: asFormString(form, 'defaultSessions') || undefined,
       defaultIntervalDays: asFormString(form, 'defaultIntervalDays') || undefined,
+      bookingCalendar: calendarFromForm(new FormData(form)),
       showPriceOnSite: checked(form, 'showPriceOnSite'),
     }
     startTransition(async () => onDone(await updateServiceAction(service.id, input)))
@@ -455,20 +469,16 @@ function EditServiceDialog({
             <TextInput name="name" defaultValue={service.name} />
           </Field>
 
+          <CalendarFields resources={resources} value={service.bookingCalendar} />
           <Field label={SERVICES_PAGE.new.category}>
             <CategorySelect
-              defaultValue={
-                isMember(ServiceCategory, service.category) ? service.category : null
-              }
+              defaultValue={isMember(ServiceCategory, service.category) ? service.category : null}
             />
           </Field>
 
           <div className="flex flex-col gap-4 panel:flex-row">
             <Field label={SERVICES_PAGE.new.price} required className="flex-1">
-              <MoneyInput
-                name="price"
-                defaultValue={Number(service.price / RIAL_PER_TOMAN)}
-              />
+              <MoneyInput name="price" defaultValue={Number(service.price / RIAL_PER_TOMAN)} />
             </Field>
             <Field label={SERVICES_PAGE.new.deposit} className="flex-1">
               <MoneyInput
@@ -548,7 +558,9 @@ function ServicePictureDialog({
 }: {
   readonly service: ServiceRowActionsProps['service']
   readonly onClose: () => void
-  readonly onDone: (outcome: { readonly ok: true } | { readonly ok: false; readonly message: string }) => void
+  readonly onDone: (
+    outcome: { readonly ok: true } | { readonly ok: false; readonly message: string },
+  ) => void
 }) {
   const [pending, startTransition] = useTransition()
   const [chosen, setChosen] = useState<File | null>(null)
@@ -979,4 +991,127 @@ function checked(form: HTMLFormElement, name: string): boolean {
 /** Swallows a click so the backdrop does not close on a click inside the panel. */
 function stopPropagation(event: MouseEvent): void {
   event.stopPropagation()
+}
+function CalendarFields({ value, resources = [] }: Devices & { value?: string | null }) {
+  const c = calendarInput(value)
+  const [dates, setDates] = useState(
+    () =>
+      c?.dates
+        .map((d) => {
+          const h = c.overrides?.[d]
+          return h ? d + '@' + h.start + '-' + h.end : d
+        })
+        .join(' ') ?? '',
+  )
+  const [day, setDay] = useState('')
+  const [kind, setKind] = useState<string>(c?.kind ?? 'ordinary')
+  return (
+    <fieldset className="grid gap-3">
+      <legend className="mb-2 text-sm font-bold">برنامه برگزاری</legend>
+      <label>
+        دستگاه / منبع
+        <select className="v26-control w-full" name="resource" defaultValue={c?.resource ?? ''}>
+          <option value="">بدون دستگاه</option>
+          {c?.resource && !resources.some((r) => r.id === c.resource) && (
+            <option value={c.resource}>منبع فعلی</option>
+          )}
+          {resources.map((r) => (
+            <option key={r.id} value={r.id}>
+              {r.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      {kind !== 'ordinary' && (
+        <label>
+          <input type="checkbox" name="allowOverride" defaultChecked={c?.allowOverride} /> رزرو خارج
+          از برنامه فقط با تأیید مدیر و ثبت علت
+        </label>
+      )}
+      <select
+        className="v26-control"
+        aria-label="نوع خدمت"
+        name="kind"
+        value={kind}
+        onChange={(e) => setKind(e.target.value)}
+      >
+        <option value="ordinary">عادی · طبق تقویم کاری</option>
+        <option value="monthly">خاص · روزهای ثابت ماه شمسی</option>
+        <option value="dates">خاص · تاریخ‌های اختصاصی</option>
+        <option value="working">خاص · همه روزهای کاری</option>
+      </select>
+      {kind === 'monthly' && (
+        <div className="grid grid-cols-2 gap-2">
+          <label>
+            از روز
+            <input
+              className="v26-control w-full"
+              type="number"
+              min="1"
+              max="31"
+              name="from"
+              defaultValue={c?.from ?? 1}
+            />
+          </label>
+          <label>
+            تا روز
+            <input
+              className="v26-control w-full"
+              type="number"
+              min="1"
+              max="31"
+              name="to"
+              defaultValue={c?.to ?? 31}
+            />
+          </label>
+        </div>
+      )}
+      {kind === 'dates' && (
+        <Field label="تقویم برگزاری">
+          <JalaliDatePicker
+            value={day}
+            onChange={(d) => {
+              setDay(d)
+              if (d && !dates.includes(d)) setDates((dates + ' ' + d).trim())
+            }}
+          />
+        </Field>
+      )}
+      {kind === 'dates' && (
+        <label>
+          تاریخ‌ها با فاصله، ساعت اختصاصی هر تاریخ اختیاری است
+          <textarea
+            className="v26-control w-full"
+            dir="ltr"
+            placeholder="1405-01-10 1405-02-15@10:00-14:00"
+            name="dates"
+            value={dates}
+            onChange={(e) => setDates(e.target.value)}
+          />
+        </label>
+      )}
+      {kind !== 'ordinary' && (
+        <div className="grid grid-cols-2 gap-2">
+          <label>
+            شروع فعالیت
+            <input
+              className="v26-control w-full"
+              type="time"
+              name="start"
+              defaultValue={c?.start ?? '08:00'}
+            />
+          </label>
+          <label>
+            پایان فعالیت
+            <input
+              className="v26-control w-full"
+              type="time"
+              name="end"
+              defaultValue={c?.end ?? '20:00'}
+            />
+          </label>
+        </div>
+      )}
+    </fieldset>
+  )
 }
